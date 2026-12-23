@@ -7,6 +7,7 @@ from app.models.attendance import AttendanceLog, AttendanceEventType, Attendance
 from app.models.user import User, UserRole
 from app.models.teacher import Teacher
 from app.models.setting import SystemSetting
+from app.models.class_schedule import ClassSchedule
 from app.models.audit import AuditLog
 from app.models.lead import LeadOrder
 from app.models.absence import AbsenceRequest
@@ -27,6 +28,7 @@ __all__ = [
     "UserRole",
     "Teacher",
     "SystemSetting",
+    "ClassSchedule",
     "AuditLog",
     "LeadOrder",
     "AbsenceRequest",

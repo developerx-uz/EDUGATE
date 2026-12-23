@@ -206,3 +206,13 @@ export interface SchoolClassSummary {
   present_count?: number
   attendance_rate?: number
 }
+
+export interface ClassSchedule {
+  id: string
+  school_id: string
+  class_name: string
+  shift_name: string
+  school_start_time: string
+  school_end_time: string
+  late_threshold_minutes: number
+}

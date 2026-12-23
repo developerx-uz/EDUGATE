@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import BackgroundTasks
 
 from app.models.student import Student
+from app.models.class_schedule import ClassSchedule
 from app.models.device import Device, DeviceDirection
 from app.models.attendance import AttendanceLog, AttendanceEventType, AttendanceStatus
 from app.schemas.attendance import AttendanceEventCreate, AttendanceEventResponse
@@ -208,24 +209,41 @@ class AttendanceService:
                 event_type=effective_event_type,
             )
 
-        # 4. Kechikish / erta ketishni hisoblash
+        # 4. Kechikish / erta ketishni hisoblash (avval sinf jadvali, bo'lmasa maktab standarti)
+        cls_sched = (
+            await db.execute(
+                select(ClassSchedule).filter(
+                    ClassSchedule.school_id == student.school_id,
+                    ClassSchedule.class_name == student.class_name,
+                )
+            )
+        ).scalar_one_or_none()
+
+        start_str = cls_sched.school_start_time if cls_sched else eff_settings.school_start_time
+        end_str = cls_sched.school_end_time if cls_sched else eff_settings.school_end_time
+        late_threshold = (
+            cls_sched.late_threshold_minutes
+            if (cls_sched and cls_sched.late_threshold_minutes is not None)
+            else eff_settings.late_threshold_minutes
+        )
+
         attendance_status = AttendanceStatus.ON_TIME
         is_late = False
         is_early_leave = False
 
         event_local_time = event_time.time()
         if effective_event_type == AttendanceEventType.ENTRY:
-            school_start = _parse_hhmm(eff_settings.school_start_time, time(8, 0))
+            school_start = _parse_hhmm(start_str, time(8, 0))
             if event_local_time > school_start:
                 minutes_late = (
                     (event_local_time.hour * 60 + event_local_time.minute)
                     - (school_start.hour * 60 + school_start.minute)
                 )
-                if minutes_late > eff_settings.late_threshold_minutes:
+                if minutes_late > late_threshold:
                     attendance_status = AttendanceStatus.LATE
                     is_late = True
         elif effective_event_type == AttendanceEventType.EXIT:
-            school_end = _parse_hhmm(eff_settings.school_end_time, time(14, 0))
+            school_end = _parse_hhmm(end_str, time(14, 0))
             if event_local_time < school_end:
                 attendance_status = AttendanceStatus.EARLY_LEAVE
                 is_early_leave = True

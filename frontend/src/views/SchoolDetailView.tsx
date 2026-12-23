@@ -1,14 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
   ChevronRight,
   ClipboardCheck,
   GraduationCap,
+  Save,
+  Settings,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react'
 import { api } from '../lib/api'
 import type {
+  ClassSchedule,
   DailyAttendanceSummary,
   School,
   SchoolClassSummary,
@@ -21,11 +25,17 @@ interface SchoolDetailViewProps {
   school: School
   onBack?: () => void
   hideBack?: boolean
+  canEditClassSettings?: boolean
 }
 
 type InnerTab = 'classes' | 'teachers' | 'attendance'
 
-export function SchoolDetailView({ school, onBack, hideBack }: SchoolDetailViewProps) {
+export function SchoolDetailView({
+  school,
+  onBack,
+  hideBack,
+  canEditClassSettings = false,
+}: SchoolDetailViewProps) {
   const [innerTab, setInnerTab] = useState<InnerTab>('classes')
   const [selectedClass, setSelectedClass] = useState<string | null>(null)
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
@@ -34,7 +44,19 @@ export function SchoolDetailView({ school, onBack, hideBack }: SchoolDetailViewP
   const [classes, setClasses] = useState<SchoolClassSummary[]>([])
   const [students, setStudents] = useState<Student[]>([])
   const [teachers, setTeachers] = useState<Teacher[]>([])
+  const [schedules, setSchedules] = useState<ClassSchedule[]>([])
   const [summary, setSummary] = useState<DailyAttendanceSummary | null>(null)
+
+  // Class settings modal ("Sinf Sozlamalari")
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [schedSaving, setSchedSaving] = useState(false)
+  const [schedMsg, setSchedMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [schedForm, setSchedForm] = useState({
+    shift_name: '1-smena',
+    school_start_time: '08:00',
+    school_end_time: '13:00',
+    late_threshold_minutes: 15,
+  })
 
   useEffect(() => {
     let active = true
@@ -43,15 +65,17 @@ export function SchoolDetailView({ school, onBack, hideBack }: SchoolDetailViewP
       api.getSchoolClasses(school.id).catch(() => []),
       api.getStudents(school.id).catch(() => []),
       api.getTeachers().catch(() => []),
+      api.getClassSchedules(school.id).catch(() => []),
       api.getDailySummary({ date, school_id: school.id }).catch(() => null),
     ])
-      .then(([cls, stu, tch, sum]) => {
+      .then(([cls, stu, tch, sch, sum]) => {
         if (!active) return
         setClasses(Array.isArray(cls) ? cls : [])
         setStudents(Array.isArray(stu) ? stu : [])
         setTeachers(
           (Array.isArray(tch) ? tch : []).filter((t) => t.school_id === school.id),
         )
+        setSchedules(Array.isArray(sch) ? sch : [])
         setSummary(sum)
       })
       .finally(() => {
@@ -61,6 +85,54 @@ export function SchoolDetailView({ school, onBack, hideBack }: SchoolDetailViewP
       active = false
     }
   }, [school.id, date])
+
+  const scheduleByClass = useMemo(() => {
+    const map = new Map<string, ClassSchedule>()
+    for (const s of schedules) {
+      map.set(s.class_name.trim().toLowerCase(), s)
+    }
+    return map
+  }, [schedules])
+
+  function openClassSettings() {
+    if (!selectedClass) return
+    const existing = scheduleByClass.get(selectedClass.trim().toLowerCase())
+    setSchedForm({
+      shift_name: existing?.shift_name || '1-smena',
+      school_start_time: existing?.school_start_time || '08:00',
+      school_end_time: existing?.school_end_time || '13:00',
+      late_threshold_minutes: existing?.late_threshold_minutes ?? 15,
+    })
+    setSchedMsg(null)
+    setSettingsOpen(true)
+  }
+
+  async function saveClassSettings(e: FormEvent) {
+    e.preventDefault()
+    if (!selectedClass) return
+    setSchedSaving(true)
+    setSchedMsg(null)
+    try {
+      const saved = await api.upsertClassSchedule({
+        class_name: selectedClass,
+        ...schedForm,
+      })
+      setSchedules((prev) => {
+        const rest = prev.filter(
+          (r) => r.class_name.trim().toLowerCase() !== selectedClass.trim().toLowerCase(),
+        )
+        return [...rest, saved]
+      })
+      setSchedMsg({ ok: true, text: 'Sinf vaqtlari muvaffaqiyatli saqlandi.' })
+    } catch (err) {
+      setSchedMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Saqlashda xatolik',
+      })
+    } finally {
+      setSchedSaving(false)
+    }
+  }
 
   const summaryByStudent = useMemo(() => {
     const map = new Map<string, DailyAttendanceSummary['rows'][number]>()
@@ -219,11 +291,53 @@ export function SchoolDetailView({ school, onBack, hideBack }: SchoolDetailViewP
                 </div>
               )}
             </div>
-            <button onClick={() => setSelectedClass(null)} className="btn-secondary !w-fit">
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Sinflarga qaytish
-            </button>
+            <div className="flex items-center gap-2">
+              {canEditClassSettings && (
+                <button onClick={openClassSettings} className="btn-primary !w-fit">
+                  <Settings className="w-3.5 h-3.5" />
+                  Sinf Sozlamalari
+                </button>
+              )}
+              <button onClick={() => setSelectedClass(null)} className="btn-secondary !w-fit">
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Sinflarga qaytish
+              </button>
+            </div>
           </div>
+
+          {(() => {
+            const sched = scheduleByClass.get(selectedClass.trim().toLowerCase())
+            return (
+              <div className="surface-card px-5 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+                <span style={{ color: 'var(--text-muted)' }}>
+                  Smena:{' '}
+                  <b style={{ color: 'var(--text-primary)' }}>
+                    {sched?.shift_name || 'Standart'}
+                  </b>
+                </span>
+                <span style={{ color: 'var(--text-muted)' }}>
+                  Kirish vaqti:{' '}
+                  <b className="font-mono text-emerald-500">
+                    {sched?.school_start_time || 'Maktab standarti'}
+                  </b>
+                </span>
+                <span style={{ color: 'var(--text-muted)' }}>
+                  Chiqish vaqti:{' '}
+                  <b className="font-mono text-sky-500">
+                    {sched?.school_end_time || 'Maktab standarti'}
+                  </b>
+                </span>
+                {sched && (
+                  <span style={{ color: 'var(--text-muted)' }}>
+                    Kechikish chegarasi:{' '}
+                    <b className="font-mono" style={{ color: 'var(--text-primary)' }}>
+                      {sched.late_threshold_minutes} daq.
+                    </b>
+                  </span>
+                )}
+              </div>
+            )
+          })()}
 
           <div className="surface-card overflow-hidden">
             <div className="overflow-x-auto">
@@ -406,6 +520,113 @@ export function SchoolDetailView({ school, onBack, hideBack }: SchoolDetailViewP
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Class Settings Modal ("Sinf Sozlamalari") */}
+      {settingsOpen && selectedClass && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="surface-card w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  Sinf Sozlamalari — {selectedClass}
+                </h3>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Ushbu sinf uchun kirish/chiqish vaqtini belgilang
+                </p>
+              </div>
+              <button
+                onClick={() => setSettingsOpen(false)}
+                className="p-1 cursor-pointer"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={saveClassSettings} className="space-y-3">
+              <div>
+                <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  Smena
+                </label>
+                <select
+                  className="input-field"
+                  value={schedForm.shift_name}
+                  onChange={(e) => setSchedForm({ ...schedForm, shift_name: e.target.value })}
+                >
+                  <option value="1-smena">1-smena</option>
+                  <option value="2-smena">2-smena</option>
+                  <option value="3-smena">3-smena</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
+                    Kirish vaqti
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    className="input-field"
+                    value={schedForm.school_start_time}
+                    onChange={(e) =>
+                      setSchedForm({ ...schedForm, school_start_time: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
+                    Chiqish vaqti
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    className="input-field"
+                    value={schedForm.school_end_time}
+                    onChange={(e) =>
+                      setSchedForm({ ...schedForm, school_end_time: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  Kechikish chegarasi (daq.)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  className="input-field"
+                  value={schedForm.late_threshold_minutes}
+                  onChange={(e) =>
+                    setSchedForm({
+                      ...schedForm,
+                      late_threshold_minutes: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+              {schedMsg && (
+                <div className={`text-xs ${schedMsg.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+                  {schedMsg.text}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(false)}
+                  className="btn-secondary"
+                >
+                  Yopish
+                </button>
+                <button type="submit" disabled={schedSaving} className="btn-primary">
+                  <Save className="w-4 h-4" />
+                  {schedSaving ? 'Saqlanmoqda...' : 'Saqlash'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

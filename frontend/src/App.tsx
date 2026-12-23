@@ -23,6 +23,7 @@ import { SchoolDetailView } from './views/SchoolDetailView'
 import { StudentsView } from './views/StudentsView'
 import { TeachersView } from './views/TeachersView'
 import { DevicesView } from './views/DevicesView'
+import { LiveCameraView } from './views/LiveCameraView'
 import { NotificationsView } from './views/NotificationsView'
 import { SettingsView } from './views/SettingsView'
 import { ProfileView } from './views/ProfileView'
@@ -296,8 +297,12 @@ export function App() {
   const isSchoolAdmin = user.role === 'SCHOOL_ADMIN'
 
   function handleNavigate(tab: TabKey) {
-    if (portal === 'edu' && (tab === 'devices' || tab === 'teachers' || tab === 'settings')) return
-    if (portal === 'school' && (tab === 'schools' || tab === 'devices' || tab === 'notifications')) return
+    if (
+      portal === 'edu' &&
+      (tab === 'devices' || tab === 'live_camera' || tab === 'teachers' || tab === 'settings')
+    )
+      return
+    if (portal === 'school' && (tab === 'schools' || tab === 'devices')) return
     if (tab !== 'schools') setSelectedSchool(null)
     setActiveTab(tab)
   }
@@ -343,7 +348,7 @@ export function App() {
         )
       )}
       {activeTab === 'classes' && portal === 'school' && schools[0] && (
-        <SchoolDetailView school={schools[0]} hideBack />
+        <SchoolDetailView school={schools[0]} hideBack canEditClassSettings />
       )}
       {activeTab === 'students' && (
         <StudentsView
@@ -372,7 +377,10 @@ export function App() {
           onReload={loadAll}
         />
       )}
-      {activeTab === 'notifications' && portal !== 'school' && (
+      {activeTab === 'live_camera' && portal === 'school' && (
+        <LiveCameraView devices={devices} />
+      )}
+      {activeTab === 'notifications' && (
         <NotificationsView notifications={notifications} auditLogs={auditLogs} />
       )}
       {activeTab === 'settings' && portal !== 'edu' && (

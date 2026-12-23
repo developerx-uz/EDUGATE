@@ -4,7 +4,7 @@ from datetime import datetime, date, timedelta
 from typing import List, Optional, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, func, case
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +21,7 @@ from app.models.parent import Parent
 from app.models.attendance import AttendanceLog, AttendanceEventType, AttendanceStatus
 from app.models.audit import AuditLog
 from app.models.setting import SystemSetting
+from app.models.class_schedule import ClassSchedule
 from app.models.user import User, UserRole
 from app.core.security import get_password_hash
 from app.api.deps import get_current_user, require_superadmin, require_not_read_only, require_school_admin
@@ -1146,19 +1147,16 @@ async def get_system_settings(
     )
 
 
-@router.put("/settings", response_model=SystemSettingsOut, summary="Tizim sozlamalarini saqlash")
+@router.put("/settings", response_model=SystemSettingsOut, summary="Maktab sozlamalarini saqlash (Faqat maktab)")
 async def update_system_settings(
     request: Request,
     payload: SystemSettingsUpdate,
     school_id: Optional[str] = Query(None),
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     role_str = get_role_str(current_user)
-    if role_str == UserRole.SCHOOL_ADMIN.value:
-        sc_id = current_user.school_id
-    else:
-        sc_id = school_id or None
+    sc_id = current_user.school_id
 
     if sc_id:
         row = (await db.execute(select(SystemSetting).filter(SystemSetting.school_id == sc_id))).scalar_one_or_none()
@@ -1198,3 +1196,108 @@ async def update_system_settings(
         notify_exit=eff.notify_exit,
         bot_token_configured=eff.bot_token_configured,
     )
+
+
+class ClassScheduleUpsert(BaseModel):
+    class_name: str = Field(..., min_length=1, max_length=32)
+    shift_name: str = Field(default="1-smena", max_length=32)
+    school_start_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    school_end_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    late_threshold_minutes: int = Field(default=15, ge=0, le=120)
+
+
+@router.get("/class-schedules", summary="Sinf/smena bo'yicha dars vaqtlari ro'yxati")
+async def list_class_schedules(
+    school_id: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    role_str = get_role_str(current_user)
+    sc_id = current_user.school_id if role_str == UserRole.SCHOOL_ADMIN.value else school_id
+    query = select(ClassSchedule).order_by(ClassSchedule.class_name.asc())
+    if sc_id:
+        query = query.filter(ClassSchedule.school_id == sc_id)
+    rows = (await db.execute(query)).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "school_id": r.school_id,
+            "class_name": r.class_name,
+            "shift_name": r.shift_name,
+            "school_start_time": r.school_start_time,
+            "school_end_time": r.school_end_time,
+            "late_threshold_minutes": r.late_threshold_minutes,
+        }
+        for r in rows
+    ]
+
+
+@router.put("/class-schedules", summary="Sinf/smena uchun dars vaqtini saqlash (Faqat maktab)")
+async def upsert_class_schedule(
+    request: Request,
+    payload: ClassScheduleUpsert,
+    current_user: User = Depends(require_school_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    cname = payload.class_name.strip()
+    existing = (
+        await db.execute(
+            select(ClassSchedule).filter(
+                ClassSchedule.school_id == current_user.school_id,
+                ClassSchedule.class_name == cname,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing:
+        existing.shift_name = payload.shift_name.strip()
+        existing.school_start_time = payload.school_start_time
+        existing.school_end_time = payload.school_end_time
+        existing.late_threshold_minutes = payload.late_threshold_minutes
+        row = existing
+    else:
+        row = ClassSchedule(
+            school_id=current_user.school_id,
+            class_name=cname,
+            shift_name=payload.shift_name.strip(),
+            school_start_time=payload.school_start_time,
+            school_end_time=payload.school_end_time,
+            late_threshold_minutes=payload.late_threshold_minutes,
+        )
+        db.add(row)
+
+    await record_audit(
+        db,
+        user=current_user,
+        action="CLASS_SCHEDULE_UPDATE",
+        target_type="CLASS_SCHEDULE",
+        target_id=cname,
+        details=f"{cname} ({row.shift_name}): {row.school_start_time}-{row.school_end_time}",
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "id": row.id,
+        "school_id": row.school_id,
+        "class_name": row.class_name,
+        "shift_name": row.shift_name,
+        "school_start_time": row.school_start_time,
+        "school_end_time": row.school_end_time,
+        "late_threshold_minutes": row.late_threshold_minutes,
+    }
+
+
+@router.delete("/class-schedules/{schedule_id}", summary="Sinf/smena vaqtini o'chirish (Faqat maktab)")
+async def delete_class_schedule(
+    schedule_id: str,
+    current_user: User = Depends(require_school_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    row = (await db.execute(select(ClassSchedule).filter(ClassSchedule.id == schedule_id))).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Sinf jadvali topilmadi")
+    if row.school_id != current_user.school_id:
+        raise HTTPException(status_code=403, detail="Boshqa maktab jadvalini o'chirish taqiqlangan.")
+    await db.delete(row)
+    await db.commit()
+    return {"status": "deleted", "id": schedule_id}
