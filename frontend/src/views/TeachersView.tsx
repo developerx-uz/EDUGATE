@@ -195,12 +195,12 @@ export function TeachersView({
                   {canEdit && (
                     <td className="px-5 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
-                        {isSchoolAdmin && (
+                        {isSchoolAdmin && Boolean(t.class_name && t.class_name.trim()) && (
                           <button
                             onClick={() => openAccountModal(t)}
                             className="p-1.5 rounded-lg hover:bg-indigo-500/10 hover:text-indigo-400 cursor-pointer"
                             style={{ color: 'var(--text-muted)' }}
-                            title="Login / parol berish (/teacher)"
+                            title="Sinf rahbari login/paroli (/teacher)"
                           >
                             <KeyRound className="w-3.5 h-3.5" />
                           </button>
@@ -282,7 +282,7 @@ export function TeachersView({
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                  O‘qituvchi logini (/teacher)
+                  Sinf rahbari logini (/teacher)
                 </h3>
                 <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                   {acctTeacher.full_name || `${acctTeacher.first_name} ${acctTeacher.last_name}`}

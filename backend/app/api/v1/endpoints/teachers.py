@@ -213,6 +213,11 @@ async def set_teacher_account(
         raise HTTPException(status_code=404, detail="O'qituvchi topilmadi")
     if teacher.school_id != current_user.school_id:
         raise HTTPException(status_code=403, detail="Boshqa maktab o'qituvchisiga login berish taqiqlangan.")
+    if not (teacher.class_name and teacher.class_name.strip()):
+        raise HTTPException(
+            status_code=400,
+            detail="Login va parol faqat sinf rahbarlariga (sinf biriktirilgan o'qituvchiga) beriladi.",
+        )
 
     username = payload.username.strip().lower()
     if not username:

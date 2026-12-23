@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
   ChevronRight,
+  LayoutGrid,
+  List,
   Plus,
   Save,
   Search,
@@ -21,6 +23,29 @@ import type {
 } from '../types'
 import { StatusBadge } from '../components/StatusBadge'
 
+function parseClassKey(raw: string): { num: number; section: string; clean: string } {
+  const clean = (raw || '').trim()
+  const match = clean.match(/^(\d+)\s*[-\s]?\s*(.*)$/)
+  if (!match) {
+    return { num: Number.POSITIVE_INFINITY, section: clean.toLowerCase(), clean: clean.toLowerCase() }
+  }
+  const num = Number.parseInt(match[1], 10)
+  const rest = match[2]
+    .replace(/\bsinf(i)?\b/gi, '')
+    .replace(/[-\s]+/g, '')
+    .trim()
+    .toLowerCase()
+  return { num, section: rest, clean: clean.toLowerCase() }
+}
+
+function compareClassNames(a: string, b: string): number {
+  const ka = parseClassKey(a)
+  const kb = parseClassKey(b)
+  if (ka.num !== kb.num) return ka.num - kb.num
+  if (ka.section !== kb.section) return ka.section.localeCompare(kb.section, 'uz')
+  return ka.clean.localeCompare(kb.clean, 'uz', { numeric: true })
+}
+
 interface SchoolDetailViewProps {
   school: School
   onBack?: () => void
@@ -37,7 +62,15 @@ export function SchoolDetailView({
   const [selectedClass, setSelectedClass] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [shiftFilter, setShiftFilter] = useState('')
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    return localStorage.getItem('edugate_classes_view') === 'list' ? 'list' : 'grid'
+  })
   const [date] = useState(() => new Date().toISOString().slice(0, 10))
+
+  function switchViewMode(mode: 'grid' | 'list') {
+    setViewMode(mode)
+    localStorage.setItem('edugate_classes_view', mode)
+  }
   const [loading, setLoading] = useState(true)
 
   const [classes, setClasses] = useState<SchoolClassSummary[]>([])
@@ -159,7 +192,7 @@ export function SchoolDetailView({
       }
     }
     return Array.from(map.values()).sort((a, b) =>
-      a.class_name.localeCompare(b.class_name, undefined, { numeric: true }),
+      compareClassNames(a.class_name, b.class_name),
     )
   }, [classes, students, schedules])
 
@@ -871,20 +904,64 @@ export function SchoolDetailView({
           </select>
         </div>
 
-        {canEditClassSettings && (
-          <button onClick={() => setAddOpen(true)} className="btn-primary !w-fit shrink-0">
-            <Plus className="w-4 h-4" />
-            Sinf qo‘shish
-          </button>
-        )}
+        <div className="flex items-center gap-2.5 shrink-0">
+          {/* Animated Grid / List Segmented Toggle */}
+          <div
+            className="relative inline-grid grid-cols-2 p-1 rounded-xl border"
+            style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+          >
+            <span
+              className="absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg transition-transform duration-200 ease-out pointer-events-none"
+              style={{
+                background: 'var(--accent)',
+                transform: viewMode === 'grid' ? 'translateX(4px)' : 'translateX(calc(100% + 4px))',
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => switchViewMode('grid')}
+              title="Karta ko‘rinishi"
+              className="relative z-10 flex items-center justify-center w-8 h-7 rounded-lg cursor-pointer transition-colors"
+              style={{ color: viewMode === 'grid' ? '#fff' : 'var(--text-muted)' }}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => switchViewMode('list')}
+              title="Tekis ro‘yxat ko‘rinishi"
+              className="relative z-10 flex items-center justify-center w-8 h-7 rounded-lg cursor-pointer transition-colors"
+              style={{ color: viewMode === 'list' ? '#fff' : 'var(--text-muted)' }}
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {canEditClassSettings && (
+            <button onClick={() => setAddOpen(true)} className="btn-primary !w-fit shrink-0">
+              <Plus className="w-4 h-4" />
+              Sinf qo‘shish
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (
         <div className="surface-card p-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
           Yuklanmoqda...
         </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+      ) : filteredClassCards.length === 0 ? (
+        <div
+          className="surface-card p-10 text-center text-xs view-animate"
+          style={{ color: 'var(--text-muted)' }}
+        >
+          Sinflar topilmadi
+        </div>
+      ) : viewMode === 'grid' ? (
+        <div
+          key="grid"
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 view-animate"
+        >
           {filteredClassCards.map((cls) => {
             const sched = scheduleByClass.get(cls.class_name.trim().toLowerCase())
             const homeroom = teachers.find(
@@ -925,14 +1002,58 @@ export function SchoolDetailView({
               </button>
             )
           })}
-          {filteredClassCards.length === 0 && (
-            <div
-              className="surface-card p-10 text-center text-xs sm:col-span-2 lg:col-span-3 xl:col-span-4"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              Sinflar topilmadi
-            </div>
-          )}
+        </div>
+      ) : (
+        <div key="list" className="surface-card overflow-hidden view-animate">
+          <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+            {filteredClassCards.map((cls) => {
+              const sched = scheduleByClass.get(cls.class_name.trim().toLowerCase())
+              const homeroom = teachers.find(
+                (t) =>
+                  (t.class_name || '').trim().toLowerCase() ===
+                  cls.class_name.trim().toLowerCase(),
+              )
+              return (
+                <button
+                  key={cls.class_name}
+                  onClick={() => setSelectedClass(cls.class_name)}
+                  className="w-full px-5 py-3.5 flex items-center justify-between gap-4 text-left cursor-pointer transition-colors hover:bg-indigo-500/5"
+                >
+                  <div className="flex items-center gap-4 min-w-0 flex-1">
+                    <span
+                      className="text-sm font-bold w-16 shrink-0"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {cls.class_name}
+                    </span>
+                    <span
+                      className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0"
+                      style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                    >
+                      {sched?.shift_name || '1-smena'}
+                    </span>
+                    <span
+                      className="text-xs truncate hidden sm:inline"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {homeroom
+                        ? homeroom.full_name || `${homeroom.first_name} ${homeroom.last_name}`
+                        : 'Sinf rahbari yo‘q'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-5 shrink-0">
+                    <span className="text-xs hidden md:inline" style={{ color: 'var(--text-secondary)' }}>
+                      {cls.students_count} o‘quvchi
+                    </span>
+                    <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+                      {sched ? `${sched.school_start_time}–${sched.school_end_time}` : '08:00'}
+                    </span>
+                    <ChevronRight className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
+                  </div>
+                </button>
+              )
+            })}
+          </div>
         </div>
       )}
 

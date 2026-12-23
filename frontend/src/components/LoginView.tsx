@@ -71,12 +71,12 @@ const PORTAL_META: Record<
   },
   teacher: {
     badge: 'EDUGATE /teacher',
-    title: 'O‘qituvchi kabineti',
+    title: 'Sinf rahbari kabineti',
     subtitle: 'Faqat o‘z sinfingiz o‘quvchilari va kunlik davomatini kuzating.',
-    placeholder: 'oqituvchi_logini',
+    placeholder: 'sinf_rahbari_logini',
     accent: '#f59e0b',
     allowedRole: 'TEACHER',
-    wrongRoleMsg: 'Ushbu sahifa faqat O‘qituvchi hisobi uchun.',
+    wrongRoleMsg: 'Ushbu sahifa faqat Sinf rahbari hisobi uchun.',
     Icon: UserIcon,
     bullets: [
       { label: 'Qamrov', value: 'O‘z sinfi' },

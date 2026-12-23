@@ -89,7 +89,7 @@ function PortalGateway({
     {
       key: 'teacher',
       path: '/teacher',
-      title: 'O‘qituvchi kabineti',
+      title: 'Sinf rahbari kabineti',
       desc: 'Faqat o‘z sinfingiz o‘quvchilari va kunlik davomatini kuzatish.',
       accent: '#f59e0b',
       Icon: UserIcon,

@@ -48,7 +48,7 @@ const ROLE_LABEL: Record<string, string> = {
   SUPERADMIN: 'Superadmin',
   MINISTRY_VIEWER: 'Vazirlik',
   SCHOOL_ADMIN: 'Maktab',
-  TEACHER: 'O‘qituvchi',
+  TEACHER: 'Sinf rahbari',
 }
 
 export function Shell({
