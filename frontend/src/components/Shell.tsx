@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   Moon,
   PanelLeftClose,
@@ -28,6 +29,7 @@ export type TabKey =
   | 'devices'
   | 'live_camera'
   | 'notifications'
+  | 'support'
   | 'settings'
   | 'profile'
 
@@ -93,6 +95,7 @@ export function Shell({
           { key: 'dashboard', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
           { key: 'schools', label: 'Maktablar', icon: School },
           { key: 'notifications', label: 'Bildirishnomalar', icon: Bell },
+          { key: 'support', label: 'Support murojaat', icon: LifeBuoy },
         ]
       : portal === 'school'
         ? [
@@ -101,19 +104,22 @@ export function Shell({
             { key: 'classes', label: 'Maktab Sinflari', icon: School },
             { key: 'teachers', label: 'O‘qituvchilar', icon: UserIcon },
             { key: 'live_camera', label: 'Jonli Kamera', icon: Camera },
-            { key: 'notifications', label: 'Bildirishnoma & Chatlar', icon: Bell },
+            { key: 'notifications', label: 'Bildirishnomalar', icon: Bell },
+            { key: 'support', label: 'Support murojaat', icon: LifeBuoy },
             { key: 'settings', label: 'Sozlamalar & Taqvim', icon: Settings },
           ]
         : portal === 'teacher'
           ? [
               { key: 'dashboard', label: 'Mening Sinfim', icon: LayoutDashboard },
               { key: 'attendance', label: 'Davomat', icon: ClipboardCheck },
+              { key: 'notifications', label: 'Bildirishnomalar', icon: Bell },
             ]
           : [
               { key: 'dashboard', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
               { key: 'schools', label: 'Maktablar & Login', icon: School },
               { key: 'devices', label: 'Kameralar & Token', icon: Camera },
               { key: 'notifications', label: 'Audit & Xabarlar', icon: Bell },
+              { key: 'support', label: 'Murojaatlar', icon: LifeBuoy },
               { key: 'settings', label: 'Xavfsizlik & Tizim', icon: Settings },
             ]
 

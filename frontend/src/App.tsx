@@ -26,6 +26,7 @@ import { TeachersView } from './views/TeachersView'
 import { DevicesView } from './views/DevicesView'
 import { LiveCameraView } from './views/LiveCameraView'
 import { NotificationsView } from './views/NotificationsView'
+import { SupportView } from './views/SupportView'
 import { SettingsView } from './views/SettingsView'
 import { ProfileView } from './views/ProfileView'
 
@@ -317,7 +318,13 @@ export function App() {
     )
       return
     if (portal === 'school' && (tab === 'schools' || tab === 'devices')) return
-    if (portal === 'teacher' && tab !== 'dashboard' && tab !== 'attendance' && tab !== 'profile')
+    if (
+      portal === 'teacher' &&
+      tab !== 'dashboard' &&
+      tab !== 'attendance' &&
+      tab !== 'notifications' &&
+      tab !== 'profile'
+    )
       return
     if (tab !== 'schools') setSelectedSchool(null)
     setActiveTab(tab)
@@ -401,7 +408,16 @@ export function App() {
         <LiveCameraView devices={devices} />
       )}
       {activeTab === 'notifications' && (
-        <NotificationsView notifications={notifications} auditLogs={auditLogs} />
+        <NotificationsView
+          notifications={notifications}
+          auditLogs={auditLogs}
+          schools={schools}
+          canSend={portal === 'admin' || portal === 'edu'}
+          showAudit={portal === 'admin'}
+        />
+      )}
+      {activeTab === 'support' && portal !== 'teacher' && (
+        <SupportView isAdmin={portal === 'admin'} />
       )}
       {activeTab === 'settings' && portal !== 'edu' && (
         <SettingsView

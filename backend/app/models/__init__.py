@@ -10,6 +10,7 @@ from app.models.setting import SystemSetting
 from app.models.class_schedule import ClassSchedule
 from app.models.holiday import Holiday
 from app.models.session import UserSession
+from app.models.message import Announcement, SupportTicket
 from app.models.audit import AuditLog
 from app.models.lead import LeadOrder
 from app.models.absence import AbsenceRequest
@@ -33,6 +34,8 @@ __all__ = [
     "ClassSchedule",
     "Holiday",
     "UserSession",
+    "Announcement",
+    "SupportTicket",
     "AuditLog",
     "LeadOrder",
     "AbsenceRequest",

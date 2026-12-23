@@ -246,3 +246,30 @@ export interface Holiday {
   title: string
   holiday_type: 'STATE_HOLIDAY' | 'BREAK' | 'CLOSURE'
 }
+
+export interface AnnouncementItem {
+  id: string
+  sender_name: string
+  sender_role: string
+  target_scope: 'ALL' | 'SCHOOLS' | 'TEACHERS' | 'SCHOOL'
+  school_id?: string | null
+  school_name?: string | null
+  title: string
+  body: string
+  created_at: string
+}
+
+export interface SupportTicketItem {
+  id: string
+  sender_name: string
+  sender_role: string
+  school_id?: string | null
+  school_name?: string | null
+  subject: string
+  message: string
+  status: 'OPEN' | 'ANSWERED' | 'CLOSED'
+  reply_text?: string | null
+  replied_by?: string | null
+  created_at: string
+  updated_at: string
+}
