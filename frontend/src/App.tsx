@@ -10,6 +10,7 @@ import type {
   PortalMode,
   School,
   Student,
+  Teacher,
   User,
   WeeklyStatPoint,
 } from './types'
@@ -18,7 +19,9 @@ import { Shell, type TabKey } from './components/Shell'
 import { DashboardView } from './views/DashboardView'
 import { AttendanceView } from './views/AttendanceView'
 import { SchoolsView } from './views/SchoolsView'
+import { SchoolDetailView } from './views/SchoolDetailView'
 import { StudentsView } from './views/StudentsView'
+import { TeachersView } from './views/TeachersView'
 import { DevicesView } from './views/DevicesView'
 import { NotificationsView } from './views/NotificationsView'
 import { SettingsView } from './views/SettingsView'
@@ -157,12 +160,14 @@ export function App() {
   const [user, setUser] = useState<User | null>(null)
   const [checkingAuth, setCheckingAuth] = useState(true)
   const [activeTab, setActiveTab] = useState<TabKey>('dashboard')
+  const [selectedSchool, setSelectedSchool] = useState<School | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [weekly, setWeekly] = useState<WeeklyStatPoint[]>([])
   const [schools, setSchools] = useState<School[]>([])
   const [students, setStudents] = useState<Student[]>([])
+  const [teachers, setTeachers] = useState<Teacher[]>([])
   const [devices, setDevices] = useState<Device[]>([])
   const [summary, setSummary] = useState<DailyAttendanceSummary | null>(null)
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
@@ -191,11 +196,12 @@ export function App() {
     setRefreshing(true)
     try {
       const today = new Date().toISOString().slice(0, 10)
-      const [st, wk, sc, stu, dev, sum, notif, aud] = await Promise.all([
+      const [st, wk, sc, stu, tch, dev, sum, notif, aud] = await Promise.all([
         api.getStats().catch(() => null),
         api.getWeeklyStats().catch(() => []),
         api.getSchools().catch(() => []),
         api.getStudents().catch(() => []),
+        api.getTeachers().catch(() => []),
         api.getDevices().catch(() => []),
         api.getDailySummary({ date: today }).catch(() => null),
         api.getNotifications().catch(() => []),
@@ -205,6 +211,7 @@ export function App() {
       if (Array.isArray(wk)) setWeekly(wk)
       if (Array.isArray(sc)) setSchools(sc)
       if (Array.isArray(stu)) setStudents(stu)
+      if (Array.isArray(tch)) setTeachers(tch)
       if (Array.isArray(dev)) setDevices(dev)
       if (sum) setSummary(sum)
       if (Array.isArray(notif)) setNotifications(notif)
@@ -248,6 +255,7 @@ export function App() {
   function handleLogout() {
     api.setToken('')
     setUser(null)
+    setSelectedSchool(null)
     setActiveTab('dashboard')
   }
 
@@ -287,12 +295,19 @@ export function App() {
   const isSuperadmin = user.role === 'SUPERADMIN' || Boolean(user.is_superadmin)
   const isSchoolAdmin = user.role === 'SCHOOL_ADMIN'
 
+  function handleNavigate(tab: TabKey) {
+    if (portal === 'edu' && (tab === 'devices' || tab === 'teachers' || tab === 'settings')) return
+    if (portal === 'school' && (tab === 'schools' || tab === 'devices' || tab === 'notifications')) return
+    if (tab !== 'schools') setSelectedSchool(null)
+    setActiveTab(tab)
+  }
+
   return (
     <Shell
       user={user}
       portal={portal}
       activeTab={activeTab}
-      onTabChange={setActiveTab}
+      onTabChange={handleNavigate}
       onLogout={handleLogout}
       onRefresh={loadAll}
       refreshing={refreshing}
@@ -305,30 +320,50 @@ export function App() {
           weekly={weekly}
           schools={schools}
           summary={summary}
-          onNavigate={setActiveTab}
+          onNavigate={handleNavigate}
         />
       )}
       {activeTab === 'attendance' && (
         <AttendanceView schools={schools} isSchoolAdmin={isSchoolAdmin} />
       )}
       {activeTab === 'schools' && portal !== 'school' && (
-        <SchoolsView
-          schools={schools}
-          canEdit={canEdit}
-          isSuperadmin={isSuperadmin}
-          onReload={loadAll}
-        />
+        selectedSchool ? (
+          <SchoolDetailView
+            school={selectedSchool}
+            onBack={() => setSelectedSchool(null)}
+          />
+        ) : (
+          <SchoolsView
+            schools={schools}
+            canEdit={canEdit}
+            isSuperadmin={isSuperadmin}
+            onReload={loadAll}
+            onSelectSchool={setSelectedSchool}
+          />
+        )
+      )}
+      {activeTab === 'classes' && portal === 'school' && schools[0] && (
+        <SchoolDetailView school={schools[0]} hideBack />
       )}
       {activeTab === 'students' && (
         <StudentsView
           students={students}
           schools={schools}
-          canEdit={canEdit}
+          canEdit={isSchoolAdmin}
           isSchoolAdmin={isSchoolAdmin}
           onReload={loadAll}
         />
       )}
-      {activeTab === 'devices' && (
+      {activeTab === 'teachers' && portal !== 'edu' && (
+        <TeachersView
+          teachers={teachers}
+          schools={schools}
+          canEdit={isSchoolAdmin}
+          isSchoolAdmin={isSchoolAdmin}
+          onReload={loadAll}
+        />
+      )}
+      {activeTab === 'devices' && portal === 'admin' && (
         <DevicesView
           devices={devices}
           schools={schools}
@@ -337,10 +372,10 @@ export function App() {
           onReload={loadAll}
         />
       )}
-      {activeTab === 'notifications' && (
+      {activeTab === 'notifications' && portal !== 'school' && (
         <NotificationsView notifications={notifications} auditLogs={auditLogs} />
       )}
-      {activeTab === 'settings' && (
+      {activeTab === 'settings' && portal !== 'edu' && (
         <SettingsView
           canEdit={canEdit}
           isSuperadmin={isSuperadmin}

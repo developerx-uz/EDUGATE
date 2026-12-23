@@ -124,3 +124,15 @@ async def require_not_read_only(
             detail="Xalq Ta'limi portali faqat monitoring (ko'rish) uchun mo'ljallangan. Ma'lumotlarni o'chirish yoki tahrirlash huquqi mavjud emas."
         )
     return current_user
+
+
+async def require_school_admin(
+    current_user: User = Depends(get_current_user)
+) -> User:
+    """Faqat maktab ma'muri o'quvchi, o'qituvchi va sababli arizalarni tahrirlay oladi (minimal ruxsat qoidasi)."""
+    if _role_str(current_user) != UserRole.SCHOOL_ADMIN.value or not current_user.school_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="O'quvchi, o'qituvchi va davomat arizalarini faqat tegishli maktab ma'muriyati (/school) tahrirlashi mumkin."
+        )
+    return current_user

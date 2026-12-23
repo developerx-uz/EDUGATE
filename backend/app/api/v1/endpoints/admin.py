@@ -23,7 +23,7 @@ from app.models.audit import AuditLog
 from app.models.setting import SystemSetting
 from app.models.user import User, UserRole
 from app.core.security import get_password_hash
-from app.api.deps import get_current_user, require_superadmin, require_not_read_only
+from app.api.deps import get_current_user, require_superadmin, require_not_read_only, require_school_admin
 from app.schemas.parent_order import SystemSettingsOut, SystemSettingsUpdate
 from app.schemas.school import SchoolUpdate
 from app.schemas.student import StudentUpdate
@@ -828,7 +828,7 @@ async def get_parents(
 async def delete_student(
     student_id: str,
     request: Request,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     student = (await db.execute(select(Student).filter(Student.id == student_id))).scalar_one_or_none()
@@ -913,7 +913,7 @@ async def update_student(
     student_id: str,
     request: Request,
     payload: StudentUpdate,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     student = (await db.execute(select(Student).filter(Student.id == student_id))).scalar_one_or_none()

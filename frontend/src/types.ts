@@ -196,3 +196,13 @@ export interface SystemHealth {
     connected: boolean
   }
 }
+
+export interface SchoolClassSummary {
+  class_name: string
+  students_count: number
+  boys_count?: number
+  girls_count?: number
+  teacher_name?: string | null
+  present_count?: number
+  attendance_rate?: number
+}

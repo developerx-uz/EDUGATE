@@ -9,7 +9,7 @@ from app.models.school import School
 from app.models.teacher import Teacher
 from app.models.user import User, UserRole
 from app.schemas.teacher import TeacherCreate, TeacherUpdate, TeacherOut
-from app.api.deps import get_current_user, require_not_read_only
+from app.api.deps import get_current_user, require_school_admin
 from app.services.audit_service import record_audit
 
 router = APIRouter()
@@ -35,7 +35,7 @@ def _serialize_teacher(t: Teacher, school_name: Optional[str] = None) -> dict:
 async def create_teacher(
     request: Request,
     teacher_in: TeacherCreate,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ):
     effective_school_id = (
@@ -103,7 +103,7 @@ async def update_teacher(
     teacher_id: str,
     request: Request,
     payload: TeacherUpdate,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(
@@ -137,7 +137,7 @@ async def update_teacher(
 async def delete_teacher(
     teacher_id: str,
     request: Request,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     result = await db.execute(select(Teacher).filter(Teacher.id == teacher_id))

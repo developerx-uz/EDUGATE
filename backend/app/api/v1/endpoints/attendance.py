@@ -11,6 +11,7 @@ from app.api.deps import (
     get_current_device,
     get_current_user,
     require_not_read_only,
+    require_school_admin,
     verify_bot_or_public_access,
 )
 from app.models.absence import AbsenceRequest
@@ -394,7 +395,7 @@ async def update_absence_status(
     req_id: str,
     request: Request,
     payload: AbsenceStatusUpdate,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     res = await db.execute(

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Save, School as SchoolIcon } from 'lucide-react'
+import { Activity, Database, Save, School as SchoolIcon } from 'lucide-react'
 import { api } from '../lib/api'
-import type { School, SystemSettings } from '../types'
+import type { School, SystemHealth, SystemSettings } from '../types'
 
 interface SettingsViewProps {
   canEdit: boolean
@@ -18,9 +18,15 @@ export function SettingsView({
 }: SettingsViewProps) {
   const [selectedSchoolId, setSelectedSchoolId] = useState('')
   const [form, setForm] = useState<SystemSettings | null>(null)
+  const [health, setHealth] = useState<SystemHealth | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  useEffect(() => {
+    if (!isSuperadmin) return
+    api.getHealth().then(setHealth).catch(() => {})
+  }, [isSuperadmin])
 
   useEffect(() => {
     let active = true
@@ -70,7 +76,43 @@ export function SettingsView({
   }
 
   return (
-    <form onSubmit={handleSave} className="surface-card p-6 max-w-2xl space-y-5">
+    <div className="space-y-5 max-w-3xl">
+      {isSuperadmin && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="surface-card p-4 flex items-center gap-3">
+            <Activity className="w-5 h-5 text-emerald-500 shrink-0" />
+            <div>
+              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                API holati
+              </div>
+              <div className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                {health?.status === 'online' ? 'Onlayn' : health?.status || '—'}
+              </div>
+            </div>
+          </div>
+          <div className="surface-card p-4 flex items-center gap-3">
+            <Database className="w-5 h-5 text-indigo-500 shrink-0" />
+            <div>
+              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                Ma’lumotlar bazasi
+              </div>
+              <div className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                {health?.database?.connected ? 'Ulangan' : 'Uzilgan'}
+              </div>
+            </div>
+          </div>
+          <div className="surface-card p-4">
+            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              Tizim versiyasi
+            </div>
+            <div className="text-sm font-bold font-mono mt-0.5" style={{ color: 'var(--text-primary)' }}>
+              v{health?.version || '1.1.0'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <form onSubmit={handleSave} className="surface-card p-6 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
@@ -205,5 +247,6 @@ export function SettingsView({
         </>
       )}
     </form>
+    </div>
   )
 }

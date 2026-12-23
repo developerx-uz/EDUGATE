@@ -13,7 +13,7 @@ from app.models.school import School
 from app.models.student import Student
 from app.models.user import User, UserRole
 from app.schemas.student import StudentCreate, StudentOut
-from app.api.deps import get_current_user, require_not_read_only
+from app.api.deps import get_current_user, require_school_admin
 from app.services.audit_service import record_audit
 from app.services.image_utils import save_base64_image
 
@@ -141,7 +141,7 @@ async def verify_government_id(
 async def upload_student_photo_base64(
     request: Request,
     req: PhotoUploadRequest,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     result = await db.execute(select(Student).filter(Student.id == req.student_id))
@@ -191,7 +191,7 @@ async def save_student_face_encoding(
     student_id: str,
     request: Request,
     payload: FaceEncodingRequest,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     student = (await db.execute(select(Student).filter(Student.id == student_id))).scalar_one_or_none()
@@ -245,7 +245,7 @@ async def save_student_face_encoding(
 async def delete_student_face_encoding(
     student_id: str,
     request: Request,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     student = (await db.execute(select(Student).filter(Student.id == student_id))).scalar_one_or_none()
@@ -273,7 +273,7 @@ async def delete_student_face_encoding(
 async def create_student(
     request: Request,
     student_in: StudentCreate,
-    current_user: User = Depends(require_not_read_only),
+    current_user: User = Depends(require_school_admin),
     db: AsyncSession = Depends(get_db),
 ):
     effective_school_id = (

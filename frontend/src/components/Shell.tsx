@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Bell,
   Camera,
+  ChevronDown,
   ClipboardCheck,
   GraduationCap,
   LayoutDashboard,
@@ -16,6 +17,7 @@ import {
   ShieldCheck,
   Sun,
   User as UserIcon,
+  Users,
   X,
 } from 'lucide-react'
 import type { PortalMode, User } from '../types'
@@ -24,7 +26,9 @@ export type TabKey =
   | 'dashboard'
   | 'attendance'
   | 'schools'
+  | 'classes'
   | 'students'
+  | 'teachers'
   | 'devices'
   | 'notifications'
   | 'settings'
@@ -62,6 +66,8 @@ export function Shell({
   children,
 }: ShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('edugate_sidebar_collapsed') === 'true'
   })
@@ -74,20 +80,51 @@ export function Shell({
     })
   }
 
-  const navItems: { key: TabKey; label: string; icon: typeof LayoutDashboard }[] = [
-    { key: 'dashboard', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
-    { key: 'attendance', label: 'Darvoza davomati', icon: ClipboardCheck },
-    ...(portal !== 'school'
-      ? [{ key: 'schools' as const, label: 'Maktablar', icon: School }]
-      : []),
-    { key: 'students', label: 'O‘quvchilar', icon: GraduationCap },
-    { key: 'devices', label: 'Kameralar', icon: Camera },
-    { key: 'notifications', label: 'Bildirishnomalar', icon: Bell },
-    { key: 'settings', label: portal === 'school' ? 'Maktab vaqtlari' : 'Sozlamalar', icon: Settings },
-    { key: 'profile', label: 'Profil', icon: UserIcon },
-  ]
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
+  }, [])
 
-  const currentTitle = navItems.find((n) => n.key === activeTab)?.label || 'EDUGATE'
+  const navItems: { key: TabKey; label: string; icon: typeof LayoutDashboard }[] =
+    portal === 'edu'
+      ? [
+          { key: 'dashboard', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
+          { key: 'schools', label: 'Maktablar', icon: School },
+          { key: 'notifications', label: 'Bildirishnomalar', icon: Bell },
+        ]
+      : portal === 'school'
+        ? [
+            { key: 'dashboard', label: 'Maktabim statistikasi', icon: LayoutDashboard },
+            { key: 'classes', label: 'Sinflar', icon: School },
+            { key: 'students', label: 'O‘quvchilar', icon: GraduationCap },
+            { key: 'teachers', label: 'O‘qituvchilar', icon: Users },
+            { key: 'attendance', label: 'Darvoza davomati', icon: ClipboardCheck },
+            { key: 'settings', label: 'Maktab vaqtlari', icon: Settings },
+          ]
+        : [
+            { key: 'dashboard', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
+            { key: 'schools', label: 'Maktablar & Login', icon: School },
+            { key: 'devices', label: 'Kameralar & Token', icon: Camera },
+            { key: 'notifications', label: 'Audit & Xabarlar', icon: Bell },
+            { key: 'settings', label: 'Tizim & Sozlamalar', icon: Settings },
+          ]
+
+  const currentTitle =
+    activeTab === 'profile'
+      ? 'Profil sozlamalari'
+      : navItems.find((n) => n.key === activeTab)?.label || 'EDUGATE'
+
+  const initials = (user.full_name || user.username || 'U')
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
 
   const renderSidebar = (isMobile = false) => {
     const isNarrow = !isMobile && collapsed
@@ -153,62 +190,6 @@ export function Shell({
             )
           })}
         </nav>
-
-        <div className="p-2.5 border-t shrink-0 space-y-2" style={{ borderColor: 'var(--border-subtle)' }}>
-          {!isMobile && (
-            <button
-              onClick={toggleCollapsed}
-              title={isNarrow ? 'Panelni ochish' : 'Panelni yopish'}
-              className={`w-full flex items-center rounded-lg text-xs font-medium py-2 transition cursor-pointer hover:bg-white/5 ${
-                isNarrow ? 'justify-center px-2' : 'gap-2 px-3'
-              }`}
-              style={{ color: 'var(--text-muted)' }}
-            >
-              {isNarrow ? (
-                <PanelLeftOpen className="w-4 h-4" />
-              ) : (
-                <>
-                  <PanelLeftClose className="w-4 h-4" />
-                  <span>Panelni yopish</span>
-                </>
-              )}
-            </button>
-          )}
-
-          <div
-            className={`surface-elevated p-2 flex items-center ${
-              isNarrow ? 'justify-center' : 'justify-between gap-2'
-            }`}
-          >
-            {!isNarrow && (
-              <button
-                onClick={() => {
-                  onTabChange('profile')
-                  setMobileOpen(false)
-                }}
-                className="min-w-0 text-left cursor-pointer flex-1"
-              >
-                <div
-                  className="text-xs font-semibold truncate"
-                  style={{ color: 'var(--text-primary)' }}
-                >
-                  {user.full_name || user.username}
-                </div>
-                <div className="text-[10px] truncate font-mono" style={{ color: 'var(--text-muted)' }}>
-                  @{user.username}
-                </div>
-              </button>
-            )}
-            <button
-              onClick={onLogout}
-              className="p-1.5 rounded-lg hover:bg-rose-500/10 hover:text-rose-500 transition cursor-pointer shrink-0"
-              style={{ color: 'var(--text-muted)' }}
-              title="Chiqish"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
       </div>
     )
   }
@@ -247,13 +228,25 @@ export function Shell({
           className="h-14 px-4 sm:px-6 border-b flex items-center justify-between gap-3 shrink-0"
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
               className="md:hidden btn-secondary !p-2"
               aria-label="Menyu"
             >
               <Menu className="w-4 h-4" />
+            </button>
+            <button
+              onClick={toggleCollapsed}
+              className="hidden md:inline-flex btn-secondary !p-2"
+              title={collapsed ? 'Panelni ochish' : 'Panelni yopish'}
+              aria-label={collapsed ? 'Panelni ochish' : 'Panelni yopish'}
+            >
+              {collapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
             </button>
             <h1
               className="text-sm sm:text-base font-semibold truncate"
@@ -277,16 +270,105 @@ export function Shell({
             <button onClick={onRefresh} className="btn-secondary !px-2.5 !py-2" title="Yangilash">
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
-            <button onClick={onToggleTheme} className="btn-secondary !px-2.5 !py-2" title="Mavzu">
-              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-            <button
-              onClick={() => onTabChange('profile')}
-              className="btn-secondary !px-2.5 !py-2"
-              title="Profil sozlamalari"
-            >
-              <UserIcon className="w-4 h-4" />
-            </button>
+
+            {/* Top-right Profile Dropdown */}
+            <div className="relative" ref={menuRef}>
+              <button
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                className="flex items-center gap-2 px-2 py-1.5 rounded-xl border transition cursor-pointer"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: profileMenuOpen ? 'var(--accent)' : 'var(--border-subtle)',
+                }}
+              >
+                <div className="w-7 h-7 rounded-lg bg-indigo-600/15 text-indigo-400 border border-indigo-500/25 flex items-center justify-center text-[11px] font-bold shrink-0">
+                  {initials}
+                </div>
+                <span
+                  className="hidden sm:inline text-xs font-medium max-w-[140px] truncate"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  {user.full_name || user.username}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              </button>
+
+              {profileMenuOpen && (
+                <div
+                  className="absolute right-0 mt-2 w-56 rounded-xl border shadow-2xl p-1.5 z-50"
+                  style={{
+                    background: 'var(--bg-surface)',
+                    borderColor: 'var(--border-strong)',
+                  }}
+                >
+                  <div
+                    className="px-3 py-2 border-b mb-1"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div
+                      className="text-xs font-semibold truncate"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      {user.full_name || user.username}
+                    </div>
+                    <div
+                      className="text-[10px] font-mono truncate"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      @{user.username}
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      onTabChange('profile')
+                      setProfileMenuOpen(false)
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer hover:bg-indigo-500/10"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <UserIcon className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                    Profil sozlamalari
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      onToggleTheme()
+                    }}
+                    className="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition cursor-pointer hover:bg-indigo-500/10"
+                    style={{ color: 'var(--text-primary)' }}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      {theme === 'dark' ? (
+                        <Sun className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                      ) : (
+                        <Moon className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                      )}
+                      Mavzu
+                    </span>
+                    <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                      {theme === 'dark' ? 'Qorong‘u' : 'Yorug‘'}
+                    </span>
+                  </button>
+
+                  <div
+                    className="my-1 border-t"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  />
+
+                  <button
+                    onClick={() => {
+                      setProfileMenuOpen(false)
+                      onLogout()
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-rose-500 transition cursor-pointer hover:bg-rose-500/10"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Chiqish
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

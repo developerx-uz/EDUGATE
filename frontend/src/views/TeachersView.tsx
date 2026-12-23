@@ -89,7 +89,7 @@ export function TeachersView({
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        {canEdit && (
+        {canEdit ? (
           <button
             onClick={() => {
               setForm((f) => ({ ...f, school_id: f.school_id || schools[0]?.id || '' }))
@@ -100,6 +100,10 @@ export function TeachersView({
             <Plus className="w-4 h-4" />
             O‘qituvchi qo‘shish
           </button>
+        ) : (
+          <span className="inline-flex text-[11px] font-medium px-2.5 py-1 rounded-full bg-amber-500/12 text-amber-500 border border-amber-500/25 w-fit">
+            Faqat ko‘rish · Tahrirlash faqat /school da
+          </span>
         )}
       </div>
 
