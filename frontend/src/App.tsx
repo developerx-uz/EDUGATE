@@ -412,7 +412,11 @@ export function App() {
         />
       )}
       {activeTab === 'profile' && (
-        <ProfileView user={user} onUserUpdated={setUser} />
+        <ProfileView
+          user={user}
+          onUserUpdated={setUser}
+          onBack={() => setActiveTab('dashboard')}
+        />
       )}
     </Shell>
   )

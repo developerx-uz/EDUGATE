@@ -19,6 +19,10 @@ const MAP: Record<string, { label: string; cls: string }> = {
     label: 'Kelmadi',
     cls: 'bg-rose-500/12 text-rose-500 border-rose-500/25',
   },
+  DAY_OFF: {
+    label: 'Dam olish kuni',
+    cls: 'bg-sky-500/12 text-sky-400 border-sky-500/25',
+  },
   ENTRY: {
     label: 'Kirish',
     cls: 'bg-emerald-500/12 text-emerald-500 border-emerald-500/25',

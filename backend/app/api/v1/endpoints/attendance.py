@@ -17,6 +17,7 @@ from app.api.deps import (
 from app.models.absence import AbsenceRequest
 from app.models.attendance import AttendanceLog, AttendanceEventType
 from app.models.device import Device
+from app.models.holiday import Holiday
 from app.models.parent import Parent
 from app.models.student import Student
 from app.models.teacher import Teacher
@@ -103,6 +104,23 @@ async def get_today_attendance(
     day_start = datetime.combine(target_date, datetime.min.time())
     day_end = datetime.combine(target_date, datetime.max.time())
 
+    # Dam olish kuni tekshiruvi: yakshanba yoki bayram/ta'til jadvali
+    is_day_off = False
+    day_off_reason: Optional[str] = None
+    if target_date.weekday() == 6:
+        is_day_off = True
+        day_off_reason = "Yakshanba (dam olish kuni)"
+    else:
+        h_query = select(Holiday).filter(Holiday.date_str == target_date.isoformat())
+        if school_id:
+            h_query = h_query.filter((Holiday.school_id.is_(None)) | (Holiday.school_id == school_id))
+        else:
+            h_query = h_query.filter(Holiday.school_id.is_(None))
+        holiday_row = (await db.execute(h_query)).scalars().first()
+        if holiday_row:
+            is_day_off = True
+            day_off_reason = holiday_row.title
+
     query = (
         select(AttendanceLog)
         .join(AttendanceLog.student)
@@ -152,6 +170,23 @@ async def get_daily_attendance_summary(
 
     day_start = datetime.combine(target_date, datetime.min.time())
     day_end = datetime.combine(target_date, datetime.max.time())
+
+    # Dam olish kuni tekshiruvi: yakshanba yoki bayram/ta'til jadvali
+    is_day_off = False
+    day_off_reason: Optional[str] = None
+    if target_date.weekday() == 6:
+        is_day_off = True
+        day_off_reason = "Yakshanba (dam olish kuni)"
+    else:
+        h_query = select(Holiday).filter(Holiday.date_str == target_date.isoformat())
+        if school_id:
+            h_query = h_query.filter((Holiday.school_id.is_(None)) | (Holiday.school_id == school_id))
+        else:
+            h_query = h_query.filter(Holiday.school_id.is_(None))
+        holiday_row = (await db.execute(h_query)).scalars().first()
+        if holiday_row:
+            is_day_off = True
+            day_off_reason = holiday_row.title
 
     st_query = (
         select(Student)
@@ -203,8 +238,9 @@ async def get_daily_attendance_summary(
             else:
                 on_time_count += 1
         else:
-            absent_count += 1
-            entry_status = "ABSENT"
+            if not is_day_off:
+                absent_count += 1
+            entry_status = "DAY_OFF" if is_day_off else "ABSENT"
 
         exit_status = None
         if last_exit:
@@ -247,6 +283,8 @@ async def get_daily_attendance_summary(
 
     return DailyAttendanceSummary(
         date=target_date.isoformat(),
+        is_day_off=is_day_off,
+        day_off_reason=day_off_reason,
         total_students=total_students,
         present_count=present_count,
         on_time_count=on_time_count,
@@ -254,7 +292,7 @@ async def get_daily_attendance_summary(
         exited_count=exited_count,
         early_leave_count=early_leave_count,
         absent_count=absent_count,
-        attendance_rate=attendance_rate,
+        attendance_rate=100.0 if (is_day_off and total_students) else attendance_rate,
         rows=rows,
     )
 

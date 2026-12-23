@@ -22,6 +22,7 @@ from app.models.attendance import AttendanceLog, AttendanceEventType, Attendance
 from app.models.audit import AuditLog
 from app.models.setting import SystemSetting
 from app.models.class_schedule import ClassSchedule
+from app.models.holiday import Holiday
 from app.models.user import User, UserRole
 from app.core.security import get_password_hash
 from app.api.deps import get_current_user, require_superadmin, require_not_read_only, require_school_admin
@@ -1298,6 +1299,107 @@ async def delete_class_schedule(
         raise HTTPException(status_code=404, detail="Sinf jadvali topilmadi")
     if row.school_id != current_user.school_id:
         raise HTTPException(status_code=403, detail="Boshqa maktab jadvalini o'chirish taqiqlangan.")
+    active_count = (
+        await db.execute(
+            select(func.count(Student.id)).filter(
+                Student.school_id == current_user.school_id,
+                Student.class_name == row.class_name,
+                Student.is_active == True,
+            )
+        )
+    ).scalar() or 0
+    if active_count > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"'{row.class_name}' sinfida {active_count} ta faol o'quvchi bor. "
+                "Tarixiy davomatni yo'qotmaslik uchun avval o'quvchilarni ko'chiring yoki arxivlang."
+            ),
+        )
     await db.delete(row)
     await db.commit()
     return {"status": "deleted", "id": schedule_id}
+
+
+class HolidayCreate(BaseModel):
+    date_str: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    title: str = Field(..., min_length=2, max_length=120)
+    holiday_type: str = Field(default="BREAK", pattern="^(STATE_HOLIDAY|BREAK|CLOSURE)$")
+
+
+@router.get("/holidays", summary="Dam olish kunlari, bayramlar va ta'tillar ro'yxati")
+async def list_holidays(
+    school_id: Optional[str] = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    role_str = get_role_str(current_user)
+    sc_id = current_user.school_id if role_str == UserRole.SCHOOL_ADMIN.value else school_id
+    query = select(Holiday).order_by(Holiday.date_str.asc())
+    if sc_id:
+        query = query.filter((Holiday.school_id.is_(None)) | (Holiday.school_id == sc_id))
+    rows = (await db.execute(query)).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "school_id": r.school_id,
+            "date_str": r.date_str,
+            "title": r.title,
+            "holiday_type": r.holiday_type,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/holidays", summary="Yangi dam olish kuni / ta'til qo'shish")
+async def create_holiday(
+    request: Request,
+    payload: HolidayCreate,
+    current_user: User = Depends(require_not_read_only),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    role_str = get_role_str(current_user)
+    sc_id = current_user.school_id if role_str == UserRole.SCHOOL_ADMIN.value else None
+    htype = "STATE_HOLIDAY" if sc_id is None else payload.holiday_type
+    row = Holiday(
+        school_id=sc_id,
+        date_str=payload.date_str,
+        title=payload.title.strip(),
+        holiday_type=htype,
+    )
+    db.add(row)
+    await record_audit(
+        db,
+        user=current_user,
+        action="HOLIDAY_CREATE",
+        target_type="HOLIDAY",
+        target_id=row.date_str,
+        details=f"{row.date_str} — {row.title}",
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return {
+        "id": row.id,
+        "school_id": row.school_id,
+        "date_str": row.date_str,
+        "title": row.title,
+        "holiday_type": row.holiday_type,
+    }
+
+
+@router.delete("/holidays/{holiday_id}", summary="Dam olish kunini o'chirish")
+async def delete_holiday(
+    holiday_id: str,
+    current_user: User = Depends(require_not_read_only),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    row = (await db.execute(select(Holiday).filter(Holiday.id == holiday_id))).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Dam olish kuni topilmadi")
+    role_str = get_role_str(current_user)
+    if role_str == UserRole.SCHOOL_ADMIN.value and row.school_id != current_user.school_id:
+        raise HTTPException(status_code=403, detail="Faqat o'z maktabingiz dam olish kunini o'chira olasiz.")
+    await db.delete(row)
+    await db.commit()
+    return {"status": "deleted", "id": holiday_id}

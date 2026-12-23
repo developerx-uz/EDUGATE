@@ -189,6 +189,9 @@ def main() -> None:
 
     threshold = float(os.getenv("SFACE_COSINE_THRESHOLD", "0.42"))
     every_n = max(1, int(os.getenv("PROCESS_EVERY_N_FRAMES", "4")))
+    motion_enabled = os.getenv("MOTION_TRIGGER_ENABLED", "true").lower() in ("1", "true", "yes", "on")
+    motion_min_ratio = float(os.getenv("MOTION_MIN_RATIO", "0.012"))
+    motion_wake_sec = max(1.0, float(os.getenv("MOTION_WAKE_SECONDS", "4.0")))
     cooldown_sec = max(3, int(os.getenv("LOCAL_COOLDOWN_SECONDS", "20")))
     gallery_sync_sec = max(30, int(os.getenv("GALLERY_SYNC_SECONDS", "300")))
     heartbeat_sec = max(15, int(os.getenv("HEARTBEAT_SECONDS", "60")))
@@ -216,6 +219,8 @@ def main() -> None:
     last_sent_by_student: dict[str, float] = {}
     frame_idx = 0
     last_overlays: list[tuple[int, int, int, int, str, tuple[int, int, int]]] = []
+    prev_gray = None
+    ai_awake_until = 0.0
 
     logger.info("EDUGATE Vision Worker ishga tushdi. Chiqish uchun 'q' bosing.")
     try:
@@ -240,7 +245,20 @@ def main() -> None:
                 continue
 
             frame_idx += 1
-            if frame_idx % every_n == 0:
+            should_run_ai = True
+            if motion_enabled:
+                small = cv2.resize(frame, (320, 180))
+                gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (15, 15), 0)
+                if prev_gray is not None:
+                    diff = cv2.absdiff(prev_gray, gray)
+                    _, thresh = cv2.threshold(diff, 22, 255, cv2.THRESH_BINARY)
+                    changed_ratio = float(cv2.countNonZero(thresh)) / float(thresh.size)
+                    if changed_ratio >= motion_min_ratio:
+                        ai_awake_until = now + motion_wake_sec
+                prev_gray = gray
+                should_run_ai = now <= ai_awake_until
+
+            if should_run_ai and frame_idx % every_n == 0:
                 h, w = frame.shape[:2]
                 detector.setInputSize((w, h))
                 _, faces = detector.detect(frame)
@@ -272,8 +290,14 @@ def main() -> None:
                             color = (0, 120, 255)
                         new_overlays.append((x, y, fw, fh, label, color))
                 last_overlays = new_overlays
+            elif not should_run_ai:
+                last_overlays = []
 
             if show_preview:
+                if motion_enabled:
+                    state_txt = "AI: FAOL" if should_run_ai else "AI: KUTISH (harakat kutilmoqda)"
+                    state_col = (0, 220, 100) if should_run_ai else (160, 160, 170)
+                    cv2.putText(frame, state_txt, (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, state_col, 2)
                 for x, y, fw, fh, label, color in last_overlays:
                     cv2.rectangle(frame, (x, y), (x + fw, y + fh), color, 2)
                     cv2.putText(

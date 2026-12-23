@@ -96,7 +96,7 @@ export interface DailyAttendanceRow {
   school_name?: string | null
   entry_time?: string | null
   exit_time?: string | null
-  entry_status: 'ON_TIME' | 'LATE' | 'ABSENT'
+  entry_status: 'ON_TIME' | 'LATE' | 'ABSENT' | 'DAY_OFF'
   exit_status?: 'ON_TIME' | 'EARLY_LEAVE' | null
   entry_device?: string | null
   exit_device?: string | null
@@ -106,6 +106,8 @@ export interface DailyAttendanceRow {
 
 export interface DailyAttendanceSummary {
   date: string
+  is_day_off?: boolean
+  day_off_reason?: string | null
   total_students: number
   present_count: number
   on_time_count: number
@@ -226,4 +228,12 @@ export interface ClassSchedule {
   school_start_time: string
   school_end_time: string
   late_threshold_minutes: number
+}
+
+export interface Holiday {
+  id: string
+  school_id?: string | null
+  date_str: string
+  title: string
+  holiday_type: 'STATE_HOLIDAY' | 'BREAK' | 'CLOSURE'
 }

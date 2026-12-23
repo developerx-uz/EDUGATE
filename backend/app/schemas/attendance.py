@@ -95,6 +95,8 @@ class DailyAttendanceRow(BaseModel):
 
 class DailyAttendanceSummary(BaseModel):
     date: str
+    is_day_off: bool = False
+    day_off_reason: Optional[str] = None
     total_students: int
     present_count: int
     on_time_count: int

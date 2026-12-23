@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
+  ArrowRightLeft,
+  Check,
   ChevronRight,
+  Copy,
   LayoutGrid,
   List,
   Plus,
@@ -46,12 +49,38 @@ function compareClassNames(a: string, b: string): number {
   return ka.clean.localeCompare(kb.clean, 'uz', { numeric: true })
 }
 
+function generateLogin(className: string): string {
+  const slug = className
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 8) || 'sinf'
+  const rand = Math.floor(100 + Math.random() * 900)
+  return `sinf_${slug}_${rand}`
+}
+
+function generatePassword(length = 10): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
+  let out = ''
+  for (let i = 0; i < length; i += 1) {
+    out += chars[Math.floor(Math.random() * chars.length)]
+  }
+  return out
+}
+
 interface SchoolDetailViewProps {
   school: School
   onBack?: () => void
   hideBack?: boolean
   canEditClassSettings?: boolean
 }
+
+type SubPage =
+  | 'none'
+  | 'add_class'
+  | 'class_settings'
+  | 'add_student'
+  | 'assign_teacher'
+  | 'transfer_student'
 
 export function SchoolDetailView({
   school,
@@ -60,17 +89,12 @@ export function SchoolDetailView({
   canEditClassSettings = false,
 }: SchoolDetailViewProps) {
   const [selectedClass, setSelectedClass] = useState<string | null>(null)
+  const [subPage, setSubPage] = useState<SubPage>('none')
   const [search, setSearch] = useState('')
-  const [shiftFilter, setShiftFilter] = useState('')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
     return localStorage.getItem('edugate_classes_view') === 'list' ? 'list' : 'grid'
   })
   const [date] = useState(() => new Date().toISOString().slice(0, 10))
-
-  function switchViewMode(mode: 'grid' | 'list') {
-    setViewMode(mode)
-    localStorage.setItem('edugate_classes_view', mode)
-  }
   const [loading, setLoading] = useState(true)
 
   const [classes, setClasses] = useState<SchoolClassSummary[]>([])
@@ -79,31 +103,35 @@ export function SchoolDetailView({
   const [schedules, setSchedules] = useState<ClassSchedule[]>([])
   const [summary, setSummary] = useState<DailyAttendanceSummary | null>(null)
 
-  // Add class modal ("+ Sinf qo'shish")
-  const [addOpen, setAddOpen] = useState(false)
+  // Add class state (random /teacher Login & Password generated silently on submit)
   const [addSaving, setAddSaving] = useState(false)
   const [addError, setAddError] = useState('')
-  const [addForm, setAddForm] = useState({
-    class_name: '',
-    shift_name: '1-smena',
-    school_start_time: '08:00',
-    school_end_time: '13:00',
-    late_threshold_minutes: 15,
-  })
+  const [addClassName, setAddClassName] = useState('')
 
-  // Class settings modal ("Sinf Sozlamalari")
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  // Transfer student state
+  const [transferStudent, setTransferStudent] = useState<Student | null>(null)
+  const [targetClassName, setTargetClassName] = useState('')
+  const [transferSaving, setTransferSaving] = useState(false)
+  const [transferError, setTransferError] = useState('')
+
+  // Floating toast notification after creating class
+  const [createdToast, setCreatedToast] = useState<{
+    className: string
+    username: string
+    password: string
+  } | null>(null)
+  const [copiedToast, setCopiedToast] = useState(false)
+
+  // Class settings state
   const [schedSaving, setSchedSaving] = useState(false)
   const [schedMsg, setSchedMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [schedForm, setSchedForm] = useState({
-    shift_name: '1-smena',
     school_start_time: '08:00',
     school_end_time: '13:00',
     late_threshold_minutes: 15,
   })
 
-  // Add student inside class modal
-  const [studentModalOpen, setStudentModalOpen] = useState(false)
+  // Add student state
   const [studentSaving, setStudentSaving] = useState(false)
   const [studentError, setStudentError] = useState('')
   const [studentForm, setStudentForm] = useState({
@@ -113,8 +141,7 @@ export function SchoolDetailView({
     gender: 'M',
   })
 
-  // Assign homeroom teacher modal (pick existing teacher, or create new if needed)
-  const [teacherModalOpen, setTeacherModalOpen] = useState(false)
+  // Assign homeroom teacher state
   const [teacherMode, setTeacherMode] = useState<'select' | 'create'>('select')
   const [selectedTeacherId, setSelectedTeacherId] = useState('')
   const [teacherSaving, setTeacherSaving] = useState(false)
@@ -125,6 +152,11 @@ export function SchoolDetailView({
     subject: '',
     phone_number: '',
   })
+
+  function switchViewMode(mode: 'grid' | 'list') {
+    setViewMode(mode)
+    localStorage.setItem('edugate_classes_view', mode)
+  }
 
   useEffect(() => {
     let active = true
@@ -170,7 +202,6 @@ export function SchoolDetailView({
     return map
   }, [schedules])
 
-  // Merge classes derived from API, students, AND class_schedules
   const classCards = useMemo(() => {
     const map = new Map<string, SchoolClassSummary>()
     for (const cls of classes) {
@@ -198,14 +229,8 @@ export function SchoolDetailView({
 
   const filteredClassCards = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return classCards.filter((cls) => {
-      const sched = scheduleByClass.get(cls.class_name.trim().toLowerCase())
-      const matchesQuery = !q || cls.class_name.toLowerCase().includes(q)
-      const matchesShift =
-        !shiftFilter || (sched?.shift_name || '1-smena') === shiftFilter
-      return matchesQuery && matchesShift
-    })
-  }, [classCards, search, shiftFilter, scheduleByClass])
+    return classCards.filter((cls) => !q || cls.class_name.toLowerCase().includes(q))
+  }, [classCards, search])
 
   const classStudents = useMemo(() => {
     if (!selectedClass) return []
@@ -225,23 +250,49 @@ export function SchoolDetailView({
 
   async function handleAddClass(e: FormEvent) {
     e.preventDefault()
-    if (!addForm.class_name.trim()) return
+    if (!addClassName.trim()) return
+    const cleanName = addClassName.trim()
+    const cleanLogin = generateLogin(cleanName)
+    const cleanPassword = generatePassword(10)
+
     setAddSaving(true)
     setAddError('')
     try {
       const saved = await api.upsertClassSchedule({
-        ...addForm,
-        class_name: addForm.class_name.trim(),
+        class_name: cleanName,
+        shift_name: 'custom',
+        school_start_time: '08:00',
+        school_end_time: '13:00',
+        late_threshold_minutes: 15,
       })
+
+      const createdTeacher = await api.createTeacher({
+        first_name: cleanName,
+        last_name: 'Sinf rahbari',
+        class_name: saved.class_name,
+      })
+      await api.saveTeacherAccount(createdTeacher.id, {
+        username: cleanLogin,
+        password: cleanPassword,
+        is_active: true,
+      })
+      setTeachers((prev) => [createdTeacher, ...prev])
+
       setSchedules((prev) => {
         const rest = prev.filter(
           (r) => r.class_name.trim().toLowerCase() !== saved.class_name.trim().toLowerCase(),
         )
         return [...rest, saved]
       })
-      setAddForm((prev) => ({ ...prev, class_name: '' }))
-      setAddOpen(false)
-      setSelectedClass(saved.class_name)
+      setCreatedToast({
+        className: saved.class_name,
+        username: cleanLogin,
+        password: cleanPassword,
+      })
+      setCopiedToast(false)
+      setAddClassName('')
+      setSelectedClass(null)
+      setSubPage('none')
     } catch (err) {
       setAddError(err instanceof Error ? err.message : 'Sinf qo‘shishda xatolik')
     } finally {
@@ -253,13 +304,12 @@ export function SchoolDetailView({
     if (!selectedClass) return
     const existing = scheduleByClass.get(selectedClass.trim().toLowerCase())
     setSchedForm({
-      shift_name: existing?.shift_name || '1-smena',
       school_start_time: existing?.school_start_time || '08:00',
       school_end_time: existing?.school_end_time || '13:00',
       late_threshold_minutes: existing?.late_threshold_minutes ?? 15,
     })
     setSchedMsg(null)
-    setSettingsOpen(true)
+    setSubPage('class_settings')
   }
 
   async function saveClassSettings(e: FormEvent) {
@@ -270,6 +320,7 @@ export function SchoolDetailView({
     try {
       const saved = await api.upsertClassSchedule({
         class_name: selectedClass,
+        shift_name: 'custom',
         ...schedForm,
       })
       setSchedules((prev) => {
@@ -283,6 +334,68 @@ export function SchoolDetailView({
       setSchedMsg({
         ok: false,
         text: err instanceof Error ? err.message : 'Saqlashda xatolik',
+      })
+    } finally {
+      setSchedSaving(false)
+    }
+  }
+
+  async function handleDeleteEmptyClass() {
+    if (!selectedClass) return
+    if (classStudents.length > 0) {
+      setSchedMsg({
+        ok: false,
+        text: `Bu sinfda ${classStudents.length} ta faol o‘quvchi bor. Avval ularni boshqa sinfga ko‘chiring yoki arxivlang.`,
+      })
+      return
+    }
+    if (!confirm(`"${selectedClass}" bo‘sh sinfini butunlay o‘chirishni tasdiqlaysizmi?`)) return
+    const sched = scheduleByClass.get(selectedClass.trim().toLowerCase())
+    setSchedSaving(true)
+    setSchedMsg(null)
+    try {
+      if (sched) {
+        await api.deleteClassSchedule(sched.id)
+        setSchedules((prev) => prev.filter((r) => r.id !== sched.id))
+      }
+      setSelectedClass(null)
+      setSubPage('none')
+    } catch (err) {
+      setSchedMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Sinfni o‘chirishda xatolik',
+      })
+    } finally {
+      setSchedSaving(false)
+    }
+  }
+
+  async function handleArchiveClassFaces() {
+    if (!selectedClass) return
+    if (
+      !confirm(
+        `"${selectedClass}" sinfidagi barcha o‘quvchilarning Face ID yuz ma’lumotlarini o‘chirib, arxiv holatiga tayyorlashni tasdiqlaysizmi? (Davomat tarixi saqlanadi)`,
+      )
+    )
+      return
+    setSchedSaving(true)
+    setSchedMsg(null)
+    try {
+      await Promise.all(
+        classStudents
+          .filter((s) => s.has_face_encoding || s.face_encoding)
+          .map((s) => api.deleteFaceEncoding(s.id).catch(() => {})),
+      )
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.class_name.trim().toLowerCase() === selectedClass.trim().toLowerCase()
+            ? { ...s, face_encoding: null, has_face_encoding: false }
+            : s,
+        ),
+      )
+      setSchedMsg({
+        ok: true,
+        text: 'Face ID ma’lumotlari xavfsiz o‘chirildi. Davomat tarixi arxivda saqlanmoqda.',
       })
     } finally {
       setSchedSaving(false)
@@ -304,11 +417,34 @@ export function SchoolDetailView({
       })
       setStudents((prev) => [created, ...prev])
       setStudentForm({ first_name: '', last_name: '', student_code: '', gender: 'M' })
-      setStudentModalOpen(false)
+      setSubPage('none')
     } catch (err) {
       setStudentError(err instanceof Error ? err.message : 'O‘quvchi qo‘shishda xatolik')
     } finally {
       setStudentSaving(false)
+    }
+  }
+
+  async function handleTransferStudent(e: FormEvent) {
+    e.preventDefault()
+    if (!transferStudent || !targetClassName.trim()) return
+    const nextClass = targetClassName.trim()
+    setTransferSaving(true)
+    setTransferError('')
+    try {
+      await api.updateStudent(transferStudent.id, { class_name: nextClass })
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === transferStudent.id ? { ...s, class_name: nextClass } : s,
+        ),
+      )
+      setTransferStudent(null)
+      setTargetClassName('')
+      setSubPage('none')
+    } catch (err) {
+      setTransferError(err instanceof Error ? err.message : 'Ko‘chirishda xatolik yuz berdi')
+    } finally {
+      setTransferSaving(false)
     }
   }
 
@@ -328,7 +464,6 @@ export function SchoolDetailView({
     setTeacherSaving(true)
     setTeacherError('')
     try {
-      // Unassign previous homeroom teacher of this class if different
       if (classTeacher && classTeacher.id !== selectedTeacherId) {
         await api.updateTeacher(classTeacher.id, { class_name: null })
       }
@@ -342,7 +477,7 @@ export function SchoolDetailView({
           return t
         }),
       )
-      setTeacherModalOpen(false)
+      setSubPage('none')
     } catch (err) {
       setTeacherError(err instanceof Error ? err.message : 'Biriktirishda xatolik')
     } finally {
@@ -373,7 +508,7 @@ export function SchoolDetailView({
         ),
       ])
       setTeacherForm({ first_name: '', last_name: '', subject: '', phone_number: '' })
-      setTeacherModalOpen(false)
+      setSubPage('none')
     } catch (err) {
       setTeacherError(err instanceof Error ? err.message : 'Sinf rahbari qo‘shishda xatolik')
     } finally {
@@ -381,11 +516,524 @@ export function SchoolDetailView({
     }
   }
 
-  // Class detail view (inside a selected class)
+  // ===== STANDALONE FULLSCREEN: ADD NEW CLASS =====
+  if (subPage === 'add_class') {
+    return (
+      <div
+        className="fixed inset-0 z-40 overflow-y-auto flex items-center justify-center p-6 view-animate"
+        style={{ background: 'var(--bg-app)' }}
+      >
+        <div className="w-full max-w-lg space-y-5">
+          <button onClick={() => setSubPage('none')} className="btn-secondary !w-fit">
+            <ArrowLeft className="w-4 h-4" />
+            Sinflarga qaytish
+          </button>
+
+          <form onSubmit={handleAddClass} className="surface-card p-7 space-y-5 shadow-2xl">
+          <div>
+            <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+              Yangi sinf yaratish
+            </h2>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              Sinf yaratilgandan so‘ng uning ichidagi <b>Sinf Sozlamalari</b> bo‘limidan aniq
+              kirish va chiqish vaqtini belgilashingiz mumkin.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+              Sinf nomi
+            </label>
+            <input
+              className="input-field"
+              placeholder="Masalan: 1-A, 2-B, 7-A..."
+              required
+              autoFocus
+              value={addClassName}
+              onChange={(e) => setAddClassName(e.target.value)}
+            />
+          </div>
+
+          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            Sinf yaratilgach, tasodifiy Login va Parol avtomatik tayyorlanib pastki o‘ng
+            burchakda bildirishnoma sifatida ko‘rsatiladi.
+          </p>
+
+          {addError && <div className="text-xs text-rose-500">{addError}</div>}
+
+          <div className="flex items-center gap-2.5 pt-1">
+            <button type="submit" disabled={addSaving} className="btn-primary">
+              <Plus className="w-4 h-4" />
+              {addSaving ? 'Yaratilmoqda...' : 'Sinf yaratish'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubPage('none')}
+              className="btn-secondary"
+            >
+              Bekor qilish
+            </button>
+          </div>
+        </form>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== STANDALONE FULLSCREEN: CLASS SETTINGS =====
+  if (subPage === 'class_settings' && selectedClass) {
+    return (
+      <div
+        className="fixed inset-0 z-40 overflow-y-auto flex items-center justify-center p-6 view-animate"
+        style={{ background: 'var(--bg-app)' }}
+      >
+        <div className="w-full max-w-lg space-y-5">
+          <button onClick={() => setSubPage('none')} className="btn-secondary !w-fit">
+            <ArrowLeft className="w-4 h-4" />
+            {selectedClass} sinfiga qaytish
+          </button>
+
+          <form onSubmit={saveClassSettings} className="surface-card p-7 space-y-5 shadow-2xl">
+          <div>
+            <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+              Sinf Sozlamalari — {selectedClass}
+            </h2>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              Ushbu sinf uchun kirish, chiqish va kechikish chegarasini belgilang.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Kirish vaqti
+              </label>
+              <input
+                type="time"
+                required
+                className="input-field"
+                value={schedForm.school_start_time}
+                onChange={(e) =>
+                  setSchedForm({ ...schedForm, school_start_time: e.target.value })
+                }
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Chiqish vaqti
+              </label>
+              <input
+                type="time"
+                required
+                className="input-field"
+                value={schedForm.school_end_time}
+                onChange={(e) =>
+                  setSchedForm({ ...schedForm, school_end_time: e.target.value })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="max-w-xs">
+            <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+              Kechikish chegarasi (daq.)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={120}
+              className="input-field"
+              value={schedForm.late_threshold_minutes}
+              onChange={(e) =>
+                setSchedForm({
+                  ...schedForm,
+                  late_threshold_minutes: Number(e.target.value),
+                })
+              }
+            />
+          </div>
+
+          {schedMsg && (
+            <div className={`text-xs ${schedMsg.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+              {schedMsg.text}
+            </div>
+          )}
+
+          <div className="flex items-center gap-2.5 pt-1">
+            <button type="submit" disabled={schedSaving} className="btn-primary">
+              <Save className="w-4 h-4" />
+              {schedSaving ? 'Saqlanmoqda...' : 'Saqlash'}
+            </button>
+            <button type="button" onClick={() => setSubPage('none')} className="btn-secondary">
+              Orqaga
+            </button>
+          </div>
+        </form>
+
+        {/* Safe Delete / Archive Zone */}
+        <div className="surface-card p-6 space-y-3 border border-rose-500/20">
+          <h3 className="text-sm font-semibold text-rose-500">Sinfni o‘chirish va arxivlash</h3>
+          {classStudents.length === 0 ? (
+            <>
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                Bu sinf bo‘sh (0 o‘quvchi). Uni xavfsiz o‘chirishingiz mumkin.
+              </p>
+              <button
+                type="button"
+                disabled={schedSaving}
+                onClick={handleDeleteEmptyClass}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/12 text-rose-500 border border-rose-500/30 hover:bg-rose-500/20 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Bo‘sh sinfni o‘chirish
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                Bu sinfda <b>{classStudents.length} ta faol o‘quvchi</b> bor. Tarixiy davomat
+                yo‘qolmasligi uchun sinfni butunlay o‘chirish bloklangan. Bitirishda Face ID
+                ma’lumotlarini xavfsiz o‘chirib, tarixni arxivda saqlashingiz mumkin.
+              </p>
+              <button
+                type="button"
+                disabled={schedSaving}
+                onClick={handleArchiveClassFaces}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500/12 text-amber-500 border border-amber-500/30 hover:bg-amber-500/20 cursor-pointer"
+              >
+                Face ID ni o‘chirib arxivlash
+              </button>
+            </>
+          )}
+        </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== STANDALONE FULLSCREEN: TRANSFER STUDENT TO ANOTHER CLASS =====
+  if (subPage === 'transfer_student' && transferStudent && selectedClass) {
+    const otherClasses = classCards.filter(
+      (c) => c.class_name.trim().toLowerCase() !== selectedClass.trim().toLowerCase(),
+    )
+    return (
+      <div
+        className="fixed inset-0 z-40 overflow-y-auto flex items-center justify-center p-6 view-animate"
+        style={{ background: 'var(--bg-app)' }}
+      >
+        <div className="w-full max-w-lg space-y-5">
+          <button
+            onClick={() => {
+              setTransferStudent(null)
+              setSubPage('none')
+            }}
+            className="btn-secondary !w-fit"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            {selectedClass} sinfiga qaytish
+          </button>
+
+          <form onSubmit={handleTransferStudent} className="surface-card p-7 space-y-5 shadow-2xl">
+            <div>
+              <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+                O‘quvchini boshqa sinfga ko‘chirish
+              </h2>
+              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                <b>{transferStudent.full_name || `${transferStudent.first_name} ${transferStudent.last_name}`}</b>{' '}
+                (hozir: <b>{selectedClass}</b>). Eski davomat tarixi to‘liq saqlanib qoladi.
+              </p>
+            </div>
+
+            {otherClasses.length > 0 && (
+              <div>
+                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  Mavjud sinfdan tanlang
+                </label>
+                <select
+                  className="input-field"
+                  value={otherClasses.some((c) => c.class_name === targetClassName) ? targetClassName : ''}
+                  onChange={(e) => {
+                    if (e.target.value) setTargetClassName(e.target.value)
+                  }}
+                >
+                  <option value="">Sinfni tanlang...</option>
+                  {otherClasses.map((c) => (
+                    <option key={c.class_name} value={c.class_name}>
+                      {c.class_name} ({c.students_count} o‘quvchi)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Yoki sinf nomini yozing
+              </label>
+              <input
+                className="input-field"
+                required
+                placeholder="Masalan: 8-A"
+                value={targetClassName}
+                onChange={(e) => setTargetClassName(e.target.value)}
+              />
+            </div>
+
+            {transferError && <div className="text-xs text-rose-500">{transferError}</div>}
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button type="submit" disabled={transferSaving} className="btn-primary">
+                <ArrowRightLeft className="w-4 h-4" />
+                {transferSaving ? 'Ko‘chirilmoqda...' : 'Ko‘chirish'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTransferStudent(null)
+                  setSubPage('none')
+                }}
+                className="btn-secondary"
+              >
+                Bekor qilish
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== STANDALONE FULLSCREEN: ADD STUDENT TO CLASS =====
+  if (subPage === 'add_student' && selectedClass) {
+    return (
+      <div
+        className="fixed inset-0 z-40 overflow-y-auto flex items-center justify-center p-6 view-animate"
+        style={{ background: 'var(--bg-app)' }}
+      >
+        <div className="w-full max-w-lg space-y-5">
+          <button onClick={() => setSubPage('none')} className="btn-secondary !w-fit">
+            <ArrowLeft className="w-4 h-4" />
+            {selectedClass} sinfiga qaytish
+          </button>
+
+          <form onSubmit={handleAddStudentInClass} className="surface-card p-7 space-y-5 shadow-2xl">
+          <div>
+            <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+              Yangi o‘quvchi — {selectedClass}
+            </h2>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              O‘quvchi avtomatik shu sinfga biriktiriladi.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Ism
+              </label>
+              <input
+                className="input-field"
+                required
+                autoFocus
+                value={studentForm.first_name}
+                onChange={(e) => setStudentForm({ ...studentForm, first_name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Familiya
+              </label>
+              <input
+                className="input-field"
+                required
+                value={studentForm.last_name}
+                onChange={(e) => setStudentForm({ ...studentForm, last_name: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                O‘quvchi kodi
+              </label>
+              <input
+                className="input-field"
+                placeholder="S-001"
+                required
+                value={studentForm.student_code}
+                onChange={(e) => setStudentForm({ ...studentForm, student_code: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Jinsi
+              </label>
+              <select
+                className="input-field"
+                value={studentForm.gender}
+                onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value })}
+              >
+                <option value="M">O‘g‘il bola</option>
+                <option value="F">Qiz bola</option>
+              </select>
+            </div>
+          </div>
+
+          {studentError && <div className="text-xs text-rose-500">{studentError}</div>}
+
+          <div className="flex items-center gap-2.5 pt-1">
+            <button type="submit" disabled={studentSaving} className="btn-primary">
+              <UserPlus className="w-4 h-4" />
+              {studentSaving ? 'Qo‘shilmoqda...' : 'Qo‘shish'}
+            </button>
+            <button type="button" onClick={() => setSubPage('none')} className="btn-secondary">
+              Bekor qilish
+            </button>
+          </div>
+        </form>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== STANDALONE FULLSCREEN: ASSIGN HOMEROOM TEACHER =====
+  if (subPage === 'assign_teacher' && selectedClass) {
+    return (
+      <div
+        className="fixed inset-0 z-40 overflow-y-auto flex items-center justify-center p-6 view-animate"
+        style={{ background: 'var(--bg-app)' }}
+      >
+        <div className="w-full max-w-lg space-y-5">
+          <button onClick={() => setSubPage('none')} className="btn-secondary !w-fit">
+            <ArrowLeft className="w-4 h-4" />
+            {selectedClass} sinfiga qaytish
+          </button>
+
+          <div className="surface-card p-7 space-y-5 shadow-2xl">
+          <div>
+            <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+              Sinf rahbari — {selectedClass}
+            </h2>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              Mavjud o‘qituvchini tanlang yoki yangisini qo‘shing.
+            </p>
+          </div>
+
+          <div className="inline-flex p-1 rounded-xl surface-elevated w-full">
+            <button
+              type="button"
+              onClick={() => setTeacherMode('select')}
+              className="flex-1 py-2 rounded-lg text-xs font-semibold cursor-pointer transition"
+              style={{
+                background: teacherMode === 'select' ? 'var(--accent)' : 'transparent',
+                color: teacherMode === 'select' ? '#fff' : 'var(--text-secondary)',
+              }}
+            >
+              Mavjud o‘qituvchi
+            </button>
+            <button
+              type="button"
+              onClick={() => setTeacherMode('create')}
+              className="flex-1 py-2 rounded-lg text-xs font-semibold cursor-pointer transition"
+              style={{
+                background: teacherMode === 'create' ? 'var(--accent)' : 'transparent',
+                color: teacherMode === 'create' ? '#fff' : 'var(--text-secondary)',
+              }}
+            >
+              Yangi o‘qituvchi
+            </button>
+          </div>
+
+          {teacherMode === 'select' ? (
+            <form onSubmit={handleAssignExistingTeacher} className="space-y-4">
+              {teachers.length > 0 ? (
+                <select
+                  className="input-field"
+                  required
+                  value={selectedTeacherId}
+                  onChange={(e) => setSelectedTeacherId(e.target.value)}
+                >
+                  {teachers.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.full_name || `${t.first_name} ${t.last_name}`}
+                      {t.subject ? ` — ${t.subject}` : ''}
+                      {t.class_name && t.class_name !== selectedClass
+                        ? ` (hozir: ${t.class_name})`
+                        : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Hali o‘qituvchilar yo‘q. <b>Yangi o‘qituvchi</b> bo‘limidan qo‘shing.
+                </p>
+              )}
+              {teacherError && <div className="text-xs text-rose-500">{teacherError}</div>}
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="submit"
+                  disabled={teacherSaving || teachers.length === 0}
+                  className="btn-primary"
+                >
+                  <Save className="w-4 h-4" />
+                  {teacherSaving ? 'Saqlanmoqda...' : 'Tayinlash'}
+                </button>
+                <button type="button" onClick={() => setSubPage('none')} className="btn-secondary">
+                  Bekor qilish
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleAddTeacherInClass} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <input
+                  className="input-field"
+                  placeholder="Ism"
+                  required
+                  value={teacherForm.first_name}
+                  onChange={(e) => setTeacherForm({ ...teacherForm, first_name: e.target.value })}
+                />
+                <input
+                  className="input-field"
+                  placeholder="Familiya"
+                  required
+                  value={teacherForm.last_name}
+                  onChange={(e) => setTeacherForm({ ...teacherForm, last_name: e.target.value })}
+                />
+                <input
+                  className="input-field"
+                  placeholder="Fan (Matematika)"
+                  value={teacherForm.subject}
+                  onChange={(e) => setTeacherForm({ ...teacherForm, subject: e.target.value })}
+                />
+                <input
+                  className="input-field"
+                  placeholder="Telefon (+998...)"
+                  value={teacherForm.phone_number}
+                  onChange={(e) => setTeacherForm({ ...teacherForm, phone_number: e.target.value })}
+                />
+              </div>
+              {teacherError && <div className="text-xs text-rose-500">{teacherError}</div>}
+              <div className="flex items-center gap-2.5">
+                <button type="submit" disabled={teacherSaving} className="btn-primary">
+                  <Save className="w-4 h-4" />
+                  {teacherSaving ? 'Saqlanmoqda...' : 'Qo‘shish va biriktirish'}
+                </button>
+                <button type="button" onClick={() => setSubPage('none')} className="btn-secondary">
+                  Bekor qilish
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== CLASS DETAIL VIEW =====
   if (selectedClass) {
     const sched = scheduleByClass.get(selectedClass.trim().toLowerCase())
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 view-animate">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
             {!hideBack && onBack && (
@@ -412,7 +1060,7 @@ export function SchoolDetailView({
               <button
                 onClick={() => {
                   setStudentError('')
-                  setStudentModalOpen(true)
+                  setSubPage('add_student')
                 }}
                 className="btn-primary !w-fit"
               >
@@ -424,7 +1072,7 @@ export function SchoolDetailView({
                   setTeacherError('')
                   setTeacherMode(teachers.length > 0 ? 'select' : 'create')
                   setSelectedTeacherId(classTeacher?.id || teachers[0]?.id || '')
-                  setTeacherModalOpen(true)
+                  setSubPage('assign_teacher')
                 }}
                 className="btn-secondary !w-fit"
               >
@@ -449,18 +1097,14 @@ export function SchoolDetailView({
             </b>
           </span>
           <span style={{ color: 'var(--text-muted)' }}>
-            Smena:{' '}
-            <b style={{ color: 'var(--text-primary)' }}>{sched?.shift_name || '1-smena'}</b>
-          </span>
-          <span style={{ color: 'var(--text-muted)' }}>
             Kirish:{' '}
             <b className="font-mono text-emerald-500">
-              {sched?.school_start_time || 'Standart'}
+              {sched?.school_start_time || '08:00'}
             </b>
           </span>
           <span style={{ color: 'var(--text-muted)' }}>
             Chiqish:{' '}
-            <b className="font-mono text-sky-500">{sched?.school_end_time || 'Standart'}</b>
+            <b className="font-mono text-sky-500">{sched?.school_end_time || '13:00'}</b>
           </span>
         </div>
 
@@ -505,14 +1149,29 @@ export function SchoolDetailView({
                       </td>
                       {canEditClassSettings && (
                         <td className="px-5 py-3 text-right">
-                          <button
-                            onClick={() => handleDeleteStudentInClass(st)}
-                            className="p-1.5 rounded-lg hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
-                            style={{ color: 'var(--text-muted)' }}
-                            title="O‘chirish"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              onClick={() => {
+                                setTransferStudent(st)
+                                setTargetClassName('')
+                                setTransferError('')
+                                setSubPage('transfer_student')
+                              }}
+                              className="p-1.5 rounded-lg hover:bg-indigo-500/10 hover:text-indigo-400 cursor-pointer"
+                              style={{ color: 'var(--text-muted)' }}
+                              title="Boshqa sinfga ko‘chirish"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteStudentInClass(st)}
+                              className="p-1.5 rounded-lg hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                              style={{ color: 'var(--text-muted)' }}
+                              title="O‘chirish"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -534,343 +1193,64 @@ export function SchoolDetailView({
           </div>
         </div>
 
-        {/* Class Settings Modal ("Sinf Sozlamalari") */}
-        {settingsOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <div className="surface-card w-full max-w-md p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    Sinf Sozlamalari — {selectedClass}
-                  </h3>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    Kirish va chiqish vaqtini belgilang
-                  </p>
+        {/* Floating Credentials Notification */}
+        {createdToast && (
+          <div className="fixed bottom-5 right-5 z-50 w-[340px] max-w-[calc(100vw-2.5rem)] surface-card p-4 shadow-2xl border border-emerald-500/30 space-y-3 view-animate">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-emerald-500">
+                  Sinf yaratildi — {createdToast.className}
                 </div>
-                <button
-                  onClick={() => setSettingsOpen(false)}
-                  className="p-1 cursor-pointer"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  /teacher kirish ma’lumotlarini saqlab oling
+                </div>
               </div>
-              <form onSubmit={saveClassSettings} className="space-y-3">
-                <select
-                  className="input-field"
-                  value={schedForm.shift_name}
-                  onChange={(e) => setSchedForm({ ...schedForm, shift_name: e.target.value })}
-                >
-                  <option value="1-smena">1-smena</option>
-                  <option value="2-smena">2-smena</option>
-                  <option value="3-smena">3-smena</option>
-                </select>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
-                      Kirish vaqti
-                    </label>
-                    <input
-                      type="time"
-                      required
-                      className="input-field"
-                      value={schedForm.school_start_time}
-                      onChange={(e) =>
-                        setSchedForm({ ...schedForm, school_start_time: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
-                      Chiqish vaqti
-                    </label>
-                    <input
-                      type="time"
-                      required
-                      className="input-field"
-                      value={schedForm.school_end_time}
-                      onChange={(e) =>
-                        setSchedForm({ ...schedForm, school_end_time: e.target.value })
-                      }
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
-                    Kechikish chegarasi (daq.)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={120}
-                    className="input-field"
-                    value={schedForm.late_threshold_minutes}
-                    onChange={(e) =>
-                      setSchedForm({
-                        ...schedForm,
-                        late_threshold_minutes: Number(e.target.value),
-                      })
-                    }
-                  />
-                </div>
-                {schedMsg && (
-                  <div className={`text-xs ${schedMsg.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
-                    {schedMsg.text}
-                  </div>
-                )}
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setSettingsOpen(false)}
-                    className="btn-secondary"
-                  >
-                    Yopish
-                  </button>
-                  <button type="submit" disabled={schedSaving} className="btn-primary">
-                    <Save className="w-4 h-4" />
-                    {schedSaving ? 'Saqlanmoqda...' : 'Saqlash'}
-                  </button>
-                </div>
-              </form>
+              <button
+                onClick={() => setCreatedToast(null)}
+                className="p-1 cursor-pointer"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
-          </div>
-        )}
-
-        {/* Add Student Modal (inside class) */}
-        {studentModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <div className="surface-card w-full max-w-md p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    O‘quvchi qo‘shish — {selectedClass}
-                  </h3>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    O‘quvchi avtomatik shu sinfga biriktiriladi
-                  </p>
-                </div>
-                <button
-                  onClick={() => setStudentModalOpen(false)}
-                  className="p-1 cursor-pointer"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  <X className="w-4 h-4" />
-                </button>
+            <div className="surface-elevated p-3 space-y-1.5 text-xs font-mono">
+              <div className="flex items-center justify-between gap-2">
+                <span style={{ color: 'var(--text-muted)' }}>Login:</span>
+                <span style={{ color: 'var(--text-primary)' }}>{createdToast.username}</span>
               </div>
-              <form onSubmit={handleAddStudentInClass} className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <input
-                    className="input-field"
-                    placeholder="Ism"
-                    required
-                    value={studentForm.first_name}
-                    onChange={(e) =>
-                      setStudentForm({ ...studentForm, first_name: e.target.value })
-                    }
-                  />
-                  <input
-                    className="input-field"
-                    placeholder="Familiya"
-                    required
-                    value={studentForm.last_name}
-                    onChange={(e) =>
-                      setStudentForm({ ...studentForm, last_name: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <input
-                    className="input-field"
-                    placeholder="O‘quvchi kodi (S-001)"
-                    required
-                    value={studentForm.student_code}
-                    onChange={(e) =>
-                      setStudentForm({ ...studentForm, student_code: e.target.value })
-                    }
-                  />
-                  <select
-                    className="input-field"
-                    value={studentForm.gender}
-                    onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value })}
-                  >
-                    <option value="M">O‘g‘il bola</option>
-                    <option value="F">Qiz bola</option>
-                  </select>
-                </div>
-                {studentError && <div className="text-xs text-rose-500">{studentError}</div>}
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setStudentModalOpen(false)}
-                    className="btn-secondary"
-                  >
-                    Bekor qilish
-                  </button>
-                  <button type="submit" disabled={studentSaving} className="btn-primary">
-                    <UserPlus className="w-4 h-4" />
-                    {studentSaving ? 'Qo‘shilmoqda...' : 'Qo‘shish'}
-                  </button>
-                </div>
-              </form>
+              <div className="flex items-center justify-between gap-2">
+                <span style={{ color: 'var(--text-muted)' }}>Parol:</span>
+                <span style={{ color: 'var(--text-primary)' }}>{createdToast.password}</span>
+              </div>
             </div>
-          </div>
-        )}
-
-        {/* Assign Homeroom Teacher Modal (pick existing teacher or create new) */}
-        {teacherModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <div className="surface-card w-full max-w-md p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    Sinf rahbari — {selectedClass}
-                  </h3>
-                  <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    Mavjud o‘qituvchini tanlang yoki yangisini qo‘shing
-                  </p>
-                </div>
-                <button
-                  onClick={() => setTeacherModalOpen(false)}
-                  className="p-1 cursor-pointer"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="inline-flex p-1 rounded-xl surface-elevated w-full">
-                <button
-                  type="button"
-                  onClick={() => setTeacherMode('select')}
-                  className="flex-1 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
-                  style={{
-                    background: teacherMode === 'select' ? 'var(--accent)' : 'transparent',
-                    color: teacherMode === 'select' ? '#fff' : 'var(--text-secondary)',
-                  }}
-                >
-                  Mavjud o‘qituvchi
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTeacherMode('create')}
-                  className="flex-1 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
-                  style={{
-                    background: teacherMode === 'create' ? 'var(--accent)' : 'transparent',
-                    color: teacherMode === 'create' ? '#fff' : 'var(--text-secondary)',
-                  }}
-                >
-                  Yangi o‘qituvchi
-                </button>
-              </div>
-
-              {teacherMode === 'select' ? (
-                <form onSubmit={handleAssignExistingTeacher} className="space-y-3">
-                  {teachers.length > 0 ? (
-                    <select
-                      className="input-field"
-                      required
-                      value={selectedTeacherId}
-                      onChange={(e) => setSelectedTeacherId(e.target.value)}
-                    >
-                      {teachers.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.full_name || `${t.first_name} ${t.last_name}`}
-                          {t.subject ? ` — ${t.subject}` : ''}
-                          {t.class_name && t.class_name !== selectedClass
-                            ? ` (hozir: ${t.class_name})`
-                            : ''}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <p className="text-xs py-2" style={{ color: 'var(--text-muted)' }}>
-                      Maktabda hali o‘qituvchilar yo‘q. Avval <b>Yangi o‘qituvchi</b> bo‘limidan
-                      qo‘shing.
-                    </p>
-                  )}
-                  {teacherError && <div className="text-xs text-rose-500">{teacherError}</div>}
-                  <div className="flex justify-end gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setTeacherModalOpen(false)}
-                      className="btn-secondary"
-                    >
-                      Bekor qilish
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={teacherSaving || teachers.length === 0}
-                      className="btn-primary"
-                    >
-                      <Save className="w-4 h-4" />
-                      {teacherSaving ? 'Saqlanmoqda...' : 'Tayinlash'}
-                    </button>
-                  </div>
-                </form>
+            <button
+              onClick={() => {
+                navigator.clipboard.writeText(
+                  `Sinf: ${createdToast.className}\nLogin: ${createdToast.username}\nParol: ${createdToast.password}`,
+                )
+                setCopiedToast(true)
+              }}
+              className="btn-secondary w-full !py-1.5 text-xs"
+            >
+              {copiedToast ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-500" />
+                  Nusxa olindi
+                </>
               ) : (
-                <form onSubmit={handleAddTeacherInClass} className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <input
-                      className="input-field"
-                      placeholder="Ism"
-                      required
-                      value={teacherForm.first_name}
-                      onChange={(e) =>
-                        setTeacherForm({ ...teacherForm, first_name: e.target.value })
-                      }
-                    />
-                    <input
-                      className="input-field"
-                      placeholder="Familiya"
-                      required
-                      value={teacherForm.last_name}
-                      onChange={(e) =>
-                        setTeacherForm({ ...teacherForm, last_name: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <input
-                      className="input-field"
-                      placeholder="Fan (Matematika)"
-                      value={teacherForm.subject}
-                      onChange={(e) =>
-                        setTeacherForm({ ...teacherForm, subject: e.target.value })
-                      }
-                    />
-                    <input
-                      className="input-field"
-                      placeholder="Telefon (+998...)"
-                      value={teacherForm.phone_number}
-                      onChange={(e) =>
-                        setTeacherForm({ ...teacherForm, phone_number: e.target.value })
-                      }
-                    />
-                  </div>
-                  {teacherError && <div className="text-xs text-rose-500">{teacherError}</div>}
-                  <div className="flex justify-end gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setTeacherModalOpen(false)}
-                      className="btn-secondary"
-                    >
-                      Bekor qilish
-                    </button>
-                    <button type="submit" disabled={teacherSaving} className="btn-primary">
-                      <Save className="w-4 h-4" />
-                      {teacherSaving ? 'Saqlanmoqda...' : 'Qo‘shish va biriktirish'}
-                    </button>
-                  </div>
-                </form>
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  Nusxa olish
+                </>
               )}
-            </div>
+            </button>
           </div>
         )}
       </div>
     )
   }
 
-  // Minimalist Classes List: Search + Filter + Add Class + Class Cards ONLY
+  // ===== CLASSES LIST (Search + Grid/List Toggle + Add Class) =====
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -892,20 +1272,9 @@ export function SchoolDetailView({
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <select
-            className="input-field !w-36 shrink-0"
-            value={shiftFilter}
-            onChange={(e) => setShiftFilter(e.target.value)}
-          >
-            <option value="">Barcha smena</option>
-            <option value="1-smena">1-smena</option>
-            <option value="2-smena">2-smena</option>
-            <option value="3-smena">3-smena</option>
-          </select>
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          {/* Animated Grid / List Segmented Toggle */}
           <div
             className="relative inline-grid grid-cols-2 p-1 rounded-xl border"
             style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
@@ -938,7 +1307,14 @@ export function SchoolDetailView({
           </div>
 
           {canEditClassSettings && (
-            <button onClick={() => setAddOpen(true)} className="btn-primary !w-fit shrink-0">
+            <button
+              onClick={() => {
+                setAddError('')
+                setAddClassName('')
+                setSubPage('add_class')
+              }}
+              className="btn-primary !w-fit shrink-0"
+            >
               <Plus className="w-4 h-4" />
               Sinf qo‘shish
             </button>
@@ -978,18 +1354,12 @@ export function SchoolDetailView({
                   <span className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
                     {cls.class_name}
                   </span>
-                  <span
-                    className="text-[10px] font-medium px-2 py-0.5 rounded-full"
-                    style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                  >
-                    {sched?.shift_name || '1-smena'}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  <span>{cls.students_count} o‘quvchi</span>
-                  <span className="font-mono text-[11px]">
+                  <span className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
                     {sched ? `${sched.school_start_time}–${sched.school_end_time}` : '08:00'}
                   </span>
+                </div>
+                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  {cls.students_count} o‘quvchi
                 </div>
                 <div
                   className="text-[11px] truncate pt-2 border-t w-full"
@@ -1027,13 +1397,7 @@ export function SchoolDetailView({
                       {cls.class_name}
                     </span>
                     <span
-                      className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0"
-                      style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                    >
-                      {sched?.shift_name || '1-smena'}
-                    </span>
-                    <span
-                      className="text-xs truncate hidden sm:inline"
+                      className="text-xs truncate"
                       style={{ color: 'var(--text-secondary)' }}
                     >
                       {homeroom
@@ -1042,7 +1406,7 @@ export function SchoolDetailView({
                     </span>
                   </div>
                   <div className="flex items-center gap-5 shrink-0">
-                    <span className="text-xs hidden md:inline" style={{ color: 'var(--text-secondary)' }}>
+                    <span className="text-xs hidden sm:inline" style={{ color: 'var(--text-secondary)' }}>
                       {cls.students_count} o‘quvchi
                     </span>
                     <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
@@ -1057,69 +1421,57 @@ export function SchoolDetailView({
         </div>
       )}
 
-      {/* Add Class Modal */}
-      {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="surface-card w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                Yangi sinf qo‘shish
-              </h3>
-              <button
-                onClick={() => setAddOpen(false)}
-                className="p-1 cursor-pointer"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                <X className="w-4 h-4" />
-              </button>
+      {/* Floating Credentials Toast (Bottom-Right on Classes List) */}
+      {createdToast && (
+        <div className="fixed bottom-6 right-6 z-50 w-[340px] max-w-[calc(100vw-2.5rem)] surface-card p-4 shadow-2xl border border-emerald-500/30 space-y-3 view-animate">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-xs font-semibold text-emerald-500">
+                Sinf yaratildi — {createdToast.className}
+              </div>
+              <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Sinf rahbari kirish ma’lumotlari (/teacher)
+              </div>
             </div>
-            <form onSubmit={handleAddClass} className="space-y-3">
-              <div>
-                <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  Sinf nomi
-                </label>
-                <input
-                  className="input-field"
-                  placeholder="Masalan: 7-A"
-                  required
-                  value={addForm.class_name}
-                  onChange={(e) => setAddForm({ ...addForm, class_name: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  Smena
-                </label>
-                <select
-                  className="input-field"
-                  value={addForm.shift_name}
-                  onChange={(e) => setAddForm({ ...addForm, shift_name: e.target.value })}
-                >
-                  <option value="1-smena">1-smena</option>
-                  <option value="2-smena">2-smena</option>
-                  <option value="3-smena">3-smena</option>
-                </select>
-              </div>
-              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                Sinf yaratilgach, uning ichidagi <b>Sinf Sozlamalari</b> tugmasidan aniq kirish va
-                chiqish vaqtini belgilashingiz mumkin.
-              </p>
-              {addError && <div className="text-xs text-rose-500">{addError}</div>}
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAddOpen(false)}
-                  className="btn-secondary"
-                >
-                  Bekor qilish
-                </button>
-                <button type="submit" disabled={addSaving} className="btn-primary">
-                  <Plus className="w-4 h-4" />
-                  {addSaving ? 'Qo‘shilmoqda...' : 'Qo‘shish'}
-                </button>
-              </div>
-            </form>
+            <button
+              onClick={() => setCreatedToast(null)}
+              className="p-1 cursor-pointer"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
+          <div className="surface-elevated p-3 space-y-1.5 text-xs font-mono">
+            <div className="flex items-center justify-between gap-2">
+              <span style={{ color: 'var(--text-muted)' }}>Login:</span>
+              <span style={{ color: 'var(--text-primary)' }}>{createdToast.username}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span style={{ color: 'var(--text-muted)' }}>Parol:</span>
+              <span style={{ color: 'var(--text-primary)' }}>{createdToast.password}</span>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              navigator.clipboard.writeText(
+                `Sinf: ${createdToast.className}\nLogin: ${createdToast.username}\nParol: ${createdToast.password}`,
+              )
+              setCopiedToast(true)
+            }}
+            className="btn-secondary w-full !py-1.5 text-xs"
+          >
+            {copiedToast ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                Nusxa olindi
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                Nusxa olish
+              </>
+            )}
+          </button>
         </div>
       )}
     </div>

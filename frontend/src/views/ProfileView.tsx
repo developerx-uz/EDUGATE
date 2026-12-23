@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { KeyRound, Save, User as UserIcon } from 'lucide-react'
+import { ArrowLeft, KeyRound, Save, User as UserIcon } from 'lucide-react'
 import { api } from '../lib/api'
 import type { User } from '../types'
 
 interface ProfileViewProps {
   user: User
   onUserUpdated: (user: User) => void
+  onBack?: () => void
 }
 
 const ROLE_TEXT: Record<string, string> = {
@@ -14,7 +15,7 @@ const ROLE_TEXT: Record<string, string> = {
   SCHOOL_ADMIN: 'Maktab ma’muri',
 }
 
-export function ProfileView({ user, onUserUpdated }: ProfileViewProps) {
+export function ProfileView({ user, onUserUpdated, onBack }: ProfileViewProps) {
   const [fullName, setFullName] = useState(user.full_name || '')
   const [email, setEmail] = useState(user.email || '')
   const [savingProfile, setSavingProfile] = useState(false)
@@ -86,7 +87,23 @@ export function ProfileView({ user, onUserUpdated }: ProfileViewProps) {
     .toUpperCase()
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div
+      className="fixed inset-0 z-40 overflow-y-auto p-6 sm:p-10 view-animate"
+      style={{ background: 'var(--bg-app)' }}
+    >
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          {onBack && (
+            <button onClick={onBack} className="btn-secondary !w-fit">
+              <ArrowLeft className="w-4 h-4" />
+              Orqaga
+            </button>
+          )}
+          <h1 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+            Profil sozlamalari
+          </h1>
+          <div className="w-20" />
+        </div>
       {/* User Header Card */}
       <div className="surface-card p-6 flex flex-col sm:flex-row sm:items-center gap-4">
         <div className="w-14 h-14 rounded-2xl bg-indigo-600/15 text-indigo-500 border border-indigo-500/25 flex items-center justify-center text-lg font-bold shrink-0">
@@ -220,6 +237,7 @@ export function ProfileView({ user, onUserUpdated }: ProfileViewProps) {
           </button>
         </div>
       </form>
+      </div>
     </div>
   )
 }

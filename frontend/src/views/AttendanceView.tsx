@@ -157,6 +157,14 @@ export function AttendanceView({ schools, isSchoolAdmin }: AttendanceViewProps) 
         </div>
       </div>
 
+      {/* Day-Off Banner */}
+      {summary?.is_day_off && (
+        <div className="surface-card px-5 py-3.5 border border-sky-500/30 bg-sky-500/8 text-xs text-sky-400 font-medium">
+          Bugun dam olish kuni: <b>{summary.day_off_reason || 'Dam olish'}</b> — o‘quvchilar
+          “Kelmadi” sifatida belgilanmaydi.
+        </div>
+      )}
+
       {/* Summary Chips */}
       {summary && (
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
