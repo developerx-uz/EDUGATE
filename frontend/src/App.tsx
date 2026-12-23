@@ -10,6 +10,7 @@ import type {
   PortalMode,
   School,
   Student,
+  SystemHealth,
   Teacher,
   User,
   WeeklyStatPoint,
@@ -173,6 +174,7 @@ export function App() {
   const [summary, setSummary] = useState<DailyAttendanceSummary | null>(null)
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
+  const [health, setHealth] = useState<SystemHealth | null>(null)
 
   useEffect(() => {
     const root = document.documentElement
@@ -197,7 +199,7 @@ export function App() {
     setRefreshing(true)
     try {
       const today = new Date().toISOString().slice(0, 10)
-      const [st, wk, sc, stu, tch, dev, sum, notif, aud] = await Promise.all([
+      const [st, wk, sc, stu, tch, dev, sum, notif, aud, hlth] = await Promise.all([
         api.getStats().catch(() => null),
         api.getWeeklyStats().catch(() => []),
         api.getSchools().catch(() => []),
@@ -207,6 +209,7 @@ export function App() {
         api.getDailySummary({ date: today }).catch(() => null),
         api.getNotifications().catch(() => []),
         api.getAuditLogs().catch(() => []),
+        api.getHealth().catch(() => null),
       ])
       if (st) setStats(st)
       if (Array.isArray(wk)) setWeekly(wk)
@@ -217,6 +220,7 @@ export function App() {
       if (sum) setSummary(sum)
       if (Array.isArray(notif)) setNotifications(notif)
       if (Array.isArray(aud)) setAuditLogs(aud)
+      if (hlth) setHealth(hlth)
     } finally {
       setRefreshing(false)
     }
@@ -321,9 +325,13 @@ export function App() {
     >
       {activeTab === 'dashboard' && (
         <DashboardView
+          portal={portal}
           stats={stats}
           weekly={weekly}
           schools={schools}
+          devices={devices}
+          auditLogs={auditLogs}
+          health={health}
           summary={summary}
           onNavigate={handleNavigate}
         />
