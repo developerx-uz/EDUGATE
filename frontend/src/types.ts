@@ -1,5 +1,5 @@
-export type UserRole = 'SUPERADMIN' | 'MINISTRY_VIEWER' | 'SCHOOL_ADMIN'
-export type PortalMode = 'admin' | 'edu' | 'school'
+export type UserRole = 'SUPERADMIN' | 'MINISTRY_VIEWER' | 'SCHOOL_ADMIN' | 'TEACHER'
+export type PortalMode = 'admin' | 'edu' | 'school' | 'teacher'
 
 export interface User {
   id: string
@@ -9,6 +9,8 @@ export interface User {
   role: UserRole
   school_id?: string | null
   school_name?: string | null
+  teacher_id?: string | null
+  assigned_class?: string | null
   is_superadmin?: boolean
 }
 
@@ -174,6 +176,15 @@ export interface Teacher {
   class_name?: string | null
   is_active: boolean
   created_at?: string
+}
+
+export interface TeacherAccount {
+  has_account: boolean
+  teacher_id: string
+  user_id?: string
+  username?: string
+  full_name?: string | null
+  is_active?: boolean
 }
 
 export interface SchoolAccount {

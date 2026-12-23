@@ -13,6 +13,7 @@ from app.core.security import (
 )
 from app.models.user import User
 from app.models.school import School
+from app.models.teacher import Teacher
 from app.schemas.user import Token, UserOut, LoginRequest, ProfileUpdateRequest, PasswordChangeRequest
 from app.api.deps import get_current_user
 from app.services.audit_service import record_audit, get_role_str
@@ -75,7 +76,7 @@ async def _authenticate_user(
     }
 
 
-def _serialize_user(user: User, school_name: str | None) -> dict:
+def _serialize_user(user: User, school_name: str | None, assigned_class: str | None = None) -> dict:
     return {
         "id": user.id,
         "username": user.username,
@@ -84,6 +85,8 @@ def _serialize_user(user: User, school_name: str | None) -> dict:
         "role": get_role_str(user),
         "school_id": user.school_id,
         "school_name": school_name,
+        "teacher_id": user.teacher_id,
+        "assigned_class": assigned_class,
         "is_superadmin": user.is_superadmin,
         "is_active": user.is_active,
         "created_at": user.created_at,
@@ -119,7 +122,12 @@ async def read_users_me(
         s_obj = res_s.scalar_one_or_none()
         if s_obj:
             school_name = s_obj.name
-    return _serialize_user(current_user, school_name)
+    assigned_class = None
+    if current_user.teacher_id:
+        t_obj = (await db.execute(select(Teacher).filter(Teacher.id == current_user.teacher_id))).scalar_one_or_none()
+        if t_obj:
+            assigned_class = t_obj.class_name
+    return _serialize_user(current_user, school_name, assigned_class)
 
 
 @router.put("/profile", response_model=UserOut, summary="Profil ma'lumotlarini yangilash")
@@ -164,7 +172,12 @@ async def update_profile(
         s_obj = res_s.scalar_one_or_none()
         if s_obj:
             school_name = s_obj.name
-    return _serialize_user(current_user, school_name)
+    assigned_class = None
+    if current_user.teacher_id:
+        t_obj = (await db.execute(select(Teacher).filter(Teacher.id == current_user.teacher_id))).scalar_one_or_none()
+        if t_obj:
+            assigned_class = t_obj.class_name
+    return _serialize_user(current_user, school_name, assigned_class)
 
 
 @router.put("/change-password", summary="Parolni xavfsiz o'zgartirish")

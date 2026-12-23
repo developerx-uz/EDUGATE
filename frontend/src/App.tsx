@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Landmark, Moon, School as SchoolIcon, ShieldCheck, Sun } from 'lucide-react'
+import { Landmark, Moon, School as SchoolIcon, ShieldCheck, Sun, User as UserIcon } from 'lucide-react'
 import { api } from './lib/api'
 import type {
   AuditLogItem,
@@ -34,12 +34,14 @@ function detectPortal(pathname: string): PortalMode | null {
   if (p.startsWith('/admin')) return 'admin'
   if (p.startsWith('/edu') || p.startsWith('/monitoring') || p.startsWith('/mmtv')) return 'edu'
   if (p.startsWith('/school') || p.startsWith('/maktab') || p.startsWith('/journal')) return 'school'
+  if (p.startsWith('/teacher') || p.startsWith('/ustoz')) return 'teacher'
   return null
 }
 
 function expectedRole(portal: PortalMode): User['role'] {
   if (portal === 'admin') return 'SUPERADMIN'
   if (portal === 'edu') return 'MINISTRY_VIEWER'
+  if (portal === 'teacher') return 'TEACHER'
   return 'SCHOOL_ADMIN'
 }
 
@@ -80,9 +82,17 @@ function PortalGateway({
       key: 'school',
       path: '/school',
       title: 'Maktab kabineti',
-      desc: 'Faqat o‘z maktabingiz o‘quvchilari, davomat va dars vaqtlari.',
+      desc: 'O‘z maktabingiz sinflari, o‘quvchilari va o‘qituvchilari loginlari.',
       accent: '#10b981',
       Icon: SchoolIcon,
+    },
+    {
+      key: 'teacher',
+      path: '/teacher',
+      title: 'O‘qituvchi kabineti',
+      desc: 'Faqat o‘z sinfingiz o‘quvchilari va kunlik davomatini kuzatish.',
+      accent: '#f59e0b',
+      Icon: UserIcon,
     },
   ]
 
@@ -115,7 +125,7 @@ function PortalGateway({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {portals.map(({ key, path, title, desc, accent, Icon }) => (
             <button
               key={key}
@@ -307,6 +317,8 @@ export function App() {
     )
       return
     if (portal === 'school' && (tab === 'schools' || tab === 'devices')) return
+    if (portal === 'teacher' && tab !== 'dashboard' && tab !== 'attendance' && tab !== 'profile')
+      return
     if (tab !== 'schools') setSelectedSchool(null)
     setActiveTab(tab)
   }

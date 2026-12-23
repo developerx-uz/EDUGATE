@@ -1,10 +1,12 @@
 from typing import List, Optional, Any
 from fastapi import APIRouter, Depends, HTTPException, Request, status, Query
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.security import get_password_hash
 from app.models.school import School
 from app.models.teacher import Teacher
 from app.models.user import User, UserRole
@@ -13,6 +15,12 @@ from app.api.deps import get_current_user, require_school_admin
 from app.services.audit_service import record_audit
 
 router = APIRouter()
+
+
+class TeacherAccountSetRequest(BaseModel):
+    username: str
+    password: Optional[str] = None
+    is_active: Optional[bool] = True
 
 
 def _serialize_teacher(t: Teacher, school_name: Optional[str] = None) -> dict:
@@ -161,3 +169,112 @@ async def delete_teacher(
     )
     await db.commit()
     return {"message": "O'qituvchi muvaffaqiyatli o'chirildi"}
+
+
+@router.get("/{teacher_id}/account", summary="O'qituvchi loginini ko'rish (Faqat o'z maktabi)")
+async def get_teacher_account(
+    teacher_id: str,
+    current_user: User = Depends(require_school_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    teacher = (await db.execute(select(Teacher).filter(Teacher.id == teacher_id))).scalar_one_or_none()
+    if not teacher:
+        raise HTTPException(status_code=404, detail="O'qituvchi topilmadi")
+    if teacher.school_id != current_user.school_id:
+        raise HTTPException(status_code=403, detail="Boshqa maktab o'qituvchisini ko'rish taqiqlangan.")
+
+    user = (
+        await db.execute(
+            select(User).filter(User.teacher_id == teacher_id, User.role == UserRole.TEACHER)
+        )
+    ).scalar_one_or_none()
+    if not user:
+        return {"has_account": False, "teacher_id": teacher_id}
+    return {
+        "has_account": True,
+        "teacher_id": teacher_id,
+        "user_id": user.id,
+        "username": user.username,
+        "full_name": user.full_name,
+        "is_active": user.is_active,
+    }
+
+
+@router.post("/{teacher_id}/account", summary="O'qituvchi uchun login/parol yaratish yoki yangilash (Faqat o'z maktabi)")
+async def set_teacher_account(
+    teacher_id: str,
+    request: Request,
+    payload: TeacherAccountSetRequest,
+    current_user: User = Depends(require_school_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    teacher = (await db.execute(select(Teacher).filter(Teacher.id == teacher_id))).scalar_one_or_none()
+    if not teacher:
+        raise HTTPException(status_code=404, detail="O'qituvchi topilmadi")
+    if teacher.school_id != current_user.school_id:
+        raise HTTPException(status_code=403, detail="Boshqa maktab o'qituvchisiga login berish taqiqlangan.")
+
+    username = payload.username.strip().lower()
+    if not username:
+        raise HTTPException(status_code=400, detail="Login kiritilishi shart")
+
+    existing = (
+        await db.execute(
+            select(User).filter(User.teacher_id == teacher_id, User.role == UserRole.TEACHER)
+        )
+    ).scalar_one_or_none()
+
+    if existing:
+        if existing.username != username:
+            dup = (
+                await db.execute(
+                    select(User).filter(User.username == username, User.id != existing.id)
+                )
+            ).scalar_one_or_none()
+            if dup:
+                raise HTTPException(status_code=400, detail=f"'{username}' logini allaqachon band.")
+            existing.username = username
+        if payload.password and payload.password.strip():
+            if len(payload.password.strip()) < 6:
+                raise HTTPException(status_code=400, detail="Parol kamida 6 ta belgidan iborat bo'lishi kerak.")
+            existing.hashed_password = get_password_hash(payload.password.strip())
+        if payload.is_active is not None:
+            existing.is_active = payload.is_active
+        existing.full_name = teacher.full_name
+        user = existing
+    else:
+        if not payload.password or len(payload.password.strip()) < 6:
+            raise HTTPException(status_code=400, detail="Yangi hisob uchun kamida 6 belgili parol kiritilishi shart.")
+        dup = (await db.execute(select(User).filter(User.username == username))).scalar_one_or_none()
+        if dup:
+            raise HTTPException(status_code=400, detail=f"'{username}' logini allaqachon band.")
+        user = User(
+            school_id=teacher.school_id,
+            teacher_id=teacher.id,
+            username=username,
+            full_name=teacher.full_name,
+            hashed_password=get_password_hash(payload.password.strip()),
+            role=UserRole.TEACHER,
+            is_superadmin=False,
+            is_active=True if payload.is_active is None else payload.is_active,
+        )
+        db.add(user)
+
+    await record_audit(
+        db,
+        user=current_user,
+        action="TEACHER_ACCOUNT_UPDATE",
+        target_type="TEACHER",
+        target_id=teacher.id,
+        details=f"{teacher.full_name} logini sozlandi (@{user.username})",
+        request=request,
+    )
+    await db.commit()
+    return {
+        "has_account": True,
+        "teacher_id": teacher.id,
+        "user_id": user.id,
+        "username": user.username,
+        "full_name": user.full_name,
+        "is_active": user.is_active,
+    }

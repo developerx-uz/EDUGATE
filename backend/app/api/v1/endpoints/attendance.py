@@ -19,6 +19,7 @@ from app.models.attendance import AttendanceLog, AttendanceEventType
 from app.models.device import Device
 from app.models.parent import Parent
 from app.models.student import Student
+from app.models.teacher import Teacher
 from app.models.user import User, UserRole
 from app.schemas.attendance import (
     AttendanceEventCreate,
@@ -85,8 +86,12 @@ async def get_today_attendance(
     db: AsyncSession = Depends(get_db),
 ):
     role_str = get_role_str(current_user)
-    if role_str == UserRole.SCHOOL_ADMIN.value and current_user.school_id:
+    if role_str in (UserRole.SCHOOL_ADMIN.value, UserRole.TEACHER.value) and current_user.school_id:
         school_id = current_user.school_id
+    if role_str == UserRole.TEACHER.value and current_user.teacher_id:
+        t_obj = (await db.execute(select(Teacher).filter(Teacher.id == current_user.teacher_id))).scalar_one_or_none()
+        if t_obj and t_obj.class_name:
+            class_name = t_obj.class_name
 
     target_date = get_local_now().date()
     if date_str:
@@ -131,8 +136,12 @@ async def get_daily_attendance_summary(
     db: AsyncSession = Depends(get_db),
 ):
     role_str = get_role_str(current_user)
-    if role_str == UserRole.SCHOOL_ADMIN.value and current_user.school_id:
+    if role_str in (UserRole.SCHOOL_ADMIN.value, UserRole.TEACHER.value) and current_user.school_id:
         school_id = current_user.school_id
+    if role_str == UserRole.TEACHER.value and current_user.teacher_id:
+        t_obj = (await db.execute(select(Teacher).filter(Teacher.id == current_user.teacher_id))).scalar_one_or_none()
+        if t_obj and t_obj.class_name:
+            class_name = t_obj.class_name
 
     target_date = get_local_now().date()
     if date_str:

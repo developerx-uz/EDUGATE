@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Plus, Search, Trash2, X } from 'lucide-react'
+import { KeyRound, Plus, Search, Trash2, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { School, Teacher } from '../types'
 
@@ -31,6 +31,14 @@ export function TeachersView({
     class_name: '',
   })
 
+  // Teacher login / password modal (managed strictly by /school)
+  const [acctTeacher, setAcctTeacher] = useState<Teacher | null>(null)
+  const [acctUsername, setAcctUsername] = useState('')
+  const [acctPassword, setAcctPassword] = useState('')
+  const [acctActive, setAcctActive] = useState(true)
+  const [acctSaving, setAcctSaving] = useState(false)
+  const [acctMsg, setAcctMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
   const q = search.trim().toLowerCase()
   const filtered = teachers.filter((t) => {
     const full = `${t.first_name} ${t.last_name}`.toLowerCase()
@@ -41,6 +49,46 @@ export function TeachersView({
       (t.class_name || '').toLowerCase().includes(q)
     )
   })
+
+  async function openAccountModal(t: Teacher) {
+    setAcctTeacher(t)
+    setAcctUsername('')
+    setAcctPassword('')
+    setAcctActive(true)
+    setAcctMsg(null)
+    try {
+      const info = await api.getTeacherAccount(t.id)
+      if (info.has_account && info.username) {
+        setAcctUsername(info.username)
+        setAcctActive(info.is_active !== false)
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleSaveAccount(e: FormEvent) {
+    e.preventDefault()
+    if (!acctTeacher) return
+    setAcctSaving(true)
+    setAcctMsg(null)
+    try {
+      await api.saveTeacherAccount(acctTeacher.id, {
+        username: acctUsername.trim(),
+        password: acctPassword.trim() || undefined,
+        is_active: acctActive,
+      })
+      setAcctPassword('')
+      setAcctMsg({ ok: true, text: 'O‘qituvchi logini muvaffaqiyatli saqlandi (/teacher).' })
+    } catch (err) {
+      setAcctMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Saqlashda xatolik',
+      })
+    } finally {
+      setAcctSaving(false)
+    }
+  }
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
@@ -146,13 +194,26 @@ export function TeachersView({
                   )}
                   {canEdit && (
                     <td className="px-5 py-3 text-right">
-                      <button
-                        onClick={() => handleDelete(t)}
-                        className="p-1.5 rounded-lg hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        {isSchoolAdmin && (
+                          <button
+                            onClick={() => openAccountModal(t)}
+                            className="p-1.5 rounded-lg hover:bg-indigo-500/10 hover:text-indigo-400 cursor-pointer"
+                            style={{ color: 'var(--text-muted)' }}
+                            title="Login / parol berish (/teacher)"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleDelete(t)}
+                          className="p-1.5 rounded-lg hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer"
+                          style={{ color: 'var(--text-muted)' }}
+                          title="O‘chirish"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -169,6 +230,7 @@ export function TeachersView({
         </div>
       </div>
 
+      {/* Add Teacher Modal */}
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="surface-card w-full max-w-md p-6 space-y-4">
@@ -196,7 +258,7 @@ export function TeachersView({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <input className="input-field" placeholder="Fan (Matematika)" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
-                <input className="input-field" placeholder="Sinf (7-A)" value={form.class_name} onChange={(e) => setForm({ ...form, class_name: e.target.value })} />
+                <input className="input-field" placeholder="Sinf (ixtiyoriy)" value={form.class_name} onChange={(e) => setForm({ ...form, class_name: e.target.value })} />
               </div>
               <input className="input-field" placeholder="Telefon (+998901234567)" value={form.phone_number} onChange={(e) => setForm({ ...form, phone_number: e.target.value })} />
               {error && <div className="text-xs text-rose-400">{error}</div>}
@@ -206,6 +268,75 @@ export function TeachersView({
                 </button>
                 <button type="submit" disabled={saving} className="btn-primary">
                   {saving ? 'Saqlanmoqda...' : 'Qo‘shish'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Teacher Login / Password Modal */}
+      {acctTeacher && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="surface-card w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  O‘qituvchi logini (/teacher)
+                </h3>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  {acctTeacher.full_name || `${acctTeacher.first_name} ${acctTeacher.last_name}`}
+                </p>
+              </div>
+              <button onClick={() => setAcctTeacher(null)} className="p-1 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAccount} className="space-y-3">
+              <div>
+                <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  Login
+                </label>
+                <input
+                  className="input-field"
+                  required
+                  value={acctUsername}
+                  onChange={(e) => setAcctUsername(e.target.value)}
+                  placeholder="ali_ustoz"
+                />
+              </div>
+              <div>
+                <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  Parol (yangilash uchun kiriting)
+                </label>
+                <input
+                  type="password"
+                  className="input-field"
+                  value={acctPassword}
+                  onChange={(e) => setAcctPassword(e.target.value)}
+                  placeholder="Kamida 6 ta belgi"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: 'var(--text-secondary)' }}>
+                <input
+                  type="checkbox"
+                  checked={acctActive}
+                  onChange={(e) => setAcctActive(e.target.checked)}
+                  className="rounded accent-indigo-600"
+                />
+                Hisob faol (bloklanmagan)
+              </label>
+              {acctMsg && (
+                <div className={`text-xs ${acctMsg.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+                  {acctMsg.text}
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setAcctTeacher(null)} className="btn-secondary">
+                  Yopish
+                </button>
+                <button type="submit" disabled={acctSaving} className="btn-primary">
+                  {acctSaving ? 'Saqlanmoqda...' : 'Saqlash'}
                 </button>
               </div>
             </form>

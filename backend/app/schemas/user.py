@@ -10,6 +10,8 @@ class UserBase(BaseModel):
     role: str = "SUPERADMIN"
     school_id: Optional[str] = None
     school_name: Optional[str] = None
+    teacher_id: Optional[str] = None
+    assigned_class: Optional[str] = None
     is_superadmin: bool = True
 
 

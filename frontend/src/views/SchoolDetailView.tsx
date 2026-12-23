@@ -80,8 +80,10 @@ export function SchoolDetailView({
     gender: 'M',
   })
 
-  // Add homeroom teacher inside class modal
+  // Assign homeroom teacher modal (pick existing teacher, or create new if needed)
   const [teacherModalOpen, setTeacherModalOpen] = useState(false)
+  const [teacherMode, setTeacherMode] = useState<'select' | 'create'>('select')
+  const [selectedTeacherId, setSelectedTeacherId] = useState('')
   const [teacherSaving, setTeacherSaving] = useState(false)
   const [teacherError, setTeacherError] = useState('')
   const [teacherForm, setTeacherForm] = useState({
@@ -287,12 +289,43 @@ export function SchoolDetailView({
     }
   }
 
+  async function handleAssignExistingTeacher(e: FormEvent) {
+    e.preventDefault()
+    if (!selectedClass || !selectedTeacherId) return
+    setTeacherSaving(true)
+    setTeacherError('')
+    try {
+      // Unassign previous homeroom teacher of this class if different
+      if (classTeacher && classTeacher.id !== selectedTeacherId) {
+        await api.updateTeacher(classTeacher.id, { class_name: null })
+      }
+      const updated = await api.updateTeacher(selectedTeacherId, {
+        class_name: selectedClass,
+      })
+      setTeachers((prev) =>
+        prev.map((t) => {
+          if (t.id === updated.id) return updated
+          if (classTeacher && t.id === classTeacher.id) return { ...t, class_name: null }
+          return t
+        }),
+      )
+      setTeacherModalOpen(false)
+    } catch (err) {
+      setTeacherError(err instanceof Error ? err.message : 'Biriktirishda xatolik')
+    } finally {
+      setTeacherSaving(false)
+    }
+  }
+
   async function handleAddTeacherInClass(e: FormEvent) {
     e.preventDefault()
     if (!selectedClass) return
     setTeacherSaving(true)
     setTeacherError('')
     try {
+      if (classTeacher) {
+        await api.updateTeacher(classTeacher.id, { class_name: null })
+      }
       const created = await api.createTeacher({
         first_name: teacherForm.first_name.trim(),
         last_name: teacherForm.last_name.trim(),
@@ -300,7 +333,12 @@ export function SchoolDetailView({
         phone_number: teacherForm.phone_number.trim() || undefined,
         class_name: selectedClass,
       })
-      setTeachers((prev) => [created, ...prev])
+      setTeachers((prev) => [
+        created,
+        ...prev.map((t) =>
+          classTeacher && t.id === classTeacher.id ? { ...t, class_name: null } : t,
+        ),
+      ])
       setTeacherForm({ first_name: '', last_name: '', subject: '', phone_number: '' })
       setTeacherModalOpen(false)
     } catch (err) {
@@ -351,6 +389,8 @@ export function SchoolDetailView({
               <button
                 onClick={() => {
                   setTeacherError('')
+                  setTeacherMode(teachers.length > 0 ? 'select' : 'create')
+                  setSelectedTeacherId(classTeacher?.id || teachers[0]?.id || '')
                   setTeacherModalOpen(true)
                 }}
                 className="btn-secondary !w-fit"
@@ -643,7 +683,7 @@ export function SchoolDetailView({
           </div>
         )}
 
-        {/* Add Homeroom Teacher Modal (inside class) */}
+        {/* Assign Homeroom Teacher Modal (pick existing teacher or create new) */}
         {teacherModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
             <div className="surface-card w-full max-w-md p-6 space-y-4">
@@ -653,7 +693,7 @@ export function SchoolDetailView({
                     Sinf rahbari — {selectedClass}
                   </h3>
                   <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    O‘qituvchi ushbu sinfga rahbar sifatida biriktiriladi
+                    Mavjud o‘qituvchini tanlang yoki yangisini qo‘shing
                   </p>
                 </div>
                 <button
@@ -664,60 +704,132 @@ export function SchoolDetailView({
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <form onSubmit={handleAddTeacherInClass} className="space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <input
-                    className="input-field"
-                    placeholder="Ism"
-                    required
-                    value={teacherForm.first_name}
-                    onChange={(e) =>
-                      setTeacherForm({ ...teacherForm, first_name: e.target.value })
-                    }
-                  />
-                  <input
-                    className="input-field"
-                    placeholder="Familiya"
-                    required
-                    value={teacherForm.last_name}
-                    onChange={(e) =>
-                      setTeacherForm({ ...teacherForm, last_name: e.target.value })
-                    }
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <input
-                    className="input-field"
-                    placeholder="Fan (Matematika)"
-                    value={teacherForm.subject}
-                    onChange={(e) =>
-                      setTeacherForm({ ...teacherForm, subject: e.target.value })
-                    }
-                  />
-                  <input
-                    className="input-field"
-                    placeholder="Telefon (+998...)"
-                    value={teacherForm.phone_number}
-                    onChange={(e) =>
-                      setTeacherForm({ ...teacherForm, phone_number: e.target.value })
-                    }
-                  />
-                </div>
-                {teacherError && <div className="text-xs text-rose-500">{teacherError}</div>}
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setTeacherModalOpen(false)}
-                    className="btn-secondary"
-                  >
-                    Bekor qilish
-                  </button>
-                  <button type="submit" disabled={teacherSaving} className="btn-primary">
-                    <Save className="w-4 h-4" />
-                    {teacherSaving ? 'Saqlanmoqda...' : 'Biriktirish'}
-                  </button>
-                </div>
-              </form>
+
+              <div className="inline-flex p-1 rounded-xl surface-elevated w-full">
+                <button
+                  type="button"
+                  onClick={() => setTeacherMode('select')}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
+                  style={{
+                    background: teacherMode === 'select' ? 'var(--accent)' : 'transparent',
+                    color: teacherMode === 'select' ? '#fff' : 'var(--text-secondary)',
+                  }}
+                >
+                  Mavjud o‘qituvchi
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeacherMode('create')}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
+                  style={{
+                    background: teacherMode === 'create' ? 'var(--accent)' : 'transparent',
+                    color: teacherMode === 'create' ? '#fff' : 'var(--text-secondary)',
+                  }}
+                >
+                  Yangi o‘qituvchi
+                </button>
+              </div>
+
+              {teacherMode === 'select' ? (
+                <form onSubmit={handleAssignExistingTeacher} className="space-y-3">
+                  {teachers.length > 0 ? (
+                    <select
+                      className="input-field"
+                      required
+                      value={selectedTeacherId}
+                      onChange={(e) => setSelectedTeacherId(e.target.value)}
+                    >
+                      {teachers.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.full_name || `${t.first_name} ${t.last_name}`}
+                          {t.subject ? ` — ${t.subject}` : ''}
+                          {t.class_name && t.class_name !== selectedClass
+                            ? ` (hozir: ${t.class_name})`
+                            : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <p className="text-xs py-2" style={{ color: 'var(--text-muted)' }}>
+                      Maktabda hali o‘qituvchilar yo‘q. Avval <b>Yangi o‘qituvchi</b> bo‘limidan
+                      qo‘shing.
+                    </p>
+                  )}
+                  {teacherError && <div className="text-xs text-rose-500">{teacherError}</div>}
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setTeacherModalOpen(false)}
+                      className="btn-secondary"
+                    >
+                      Bekor qilish
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={teacherSaving || teachers.length === 0}
+                      className="btn-primary"
+                    >
+                      <Save className="w-4 h-4" />
+                      {teacherSaving ? 'Saqlanmoqda...' : 'Tayinlash'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleAddTeacherInClass} className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <input
+                      className="input-field"
+                      placeholder="Ism"
+                      required
+                      value={teacherForm.first_name}
+                      onChange={(e) =>
+                        setTeacherForm({ ...teacherForm, first_name: e.target.value })
+                      }
+                    />
+                    <input
+                      className="input-field"
+                      placeholder="Familiya"
+                      required
+                      value={teacherForm.last_name}
+                      onChange={(e) =>
+                        setTeacherForm({ ...teacherForm, last_name: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <input
+                      className="input-field"
+                      placeholder="Fan (Matematika)"
+                      value={teacherForm.subject}
+                      onChange={(e) =>
+                        setTeacherForm({ ...teacherForm, subject: e.target.value })
+                      }
+                    />
+                    <input
+                      className="input-field"
+                      placeholder="Telefon (+998...)"
+                      value={teacherForm.phone_number}
+                      onChange={(e) =>
+                        setTeacherForm({ ...teacherForm, phone_number: e.target.value })
+                      }
+                    />
+                  </div>
+                  {teacherError && <div className="text-xs text-rose-500">{teacherError}</div>}
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setTeacherModalOpen(false)}
+                      className="btn-secondary"
+                    >
+                      Bekor qilish
+                    </button>
+                    <button type="submit" disabled={teacherSaving} className="btn-primary">
+                      <Save className="w-4 h-4" />
+                      {teacherSaving ? 'Saqlanmoqda...' : 'Qo‘shish va biriktirish'}
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         )}

@@ -48,6 +48,7 @@ const ROLE_LABEL: Record<string, string> = {
   SUPERADMIN: 'Superadmin',
   MINISTRY_VIEWER: 'Vazirlik',
   SCHOOL_ADMIN: 'Maktab',
+  TEACHER: 'O‘qituvchi',
 }
 
 export function Shell({
@@ -98,17 +99,23 @@ export function Shell({
             { key: 'dashboard', label: "Umumiy Ko'rinish", icon: LayoutDashboard },
             { key: 'attendance', label: 'Davomat Statistikasi', icon: ClipboardCheck },
             { key: 'classes', label: 'Maktab Sinflari', icon: School },
+            { key: 'teachers', label: 'O‘qituvchilar', icon: UserIcon },
             { key: 'live_camera', label: 'Jonli Kamera', icon: Camera },
             { key: 'notifications', label: 'Bildirishnoma & Chatlar', icon: Bell },
             { key: 'settings', label: 'Tizim Sozlamalari', icon: Settings },
           ]
-        : [
-            { key: 'dashboard', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
-            { key: 'schools', label: 'Maktablar & Login', icon: School },
-            { key: 'devices', label: 'Kameralar & Token', icon: Camera },
-            { key: 'notifications', label: 'Audit & Xabarlar', icon: Bell },
-            { key: 'settings', label: 'Tizim & Sozlamalar', icon: Settings },
-          ]
+        : portal === 'teacher'
+          ? [
+              { key: 'dashboard', label: 'Mening Sinfim', icon: LayoutDashboard },
+              { key: 'attendance', label: 'Davomat', icon: ClipboardCheck },
+            ]
+          : [
+              { key: 'dashboard', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
+              { key: 'schools', label: 'Maktablar & Login', icon: School },
+              { key: 'devices', label: 'Kameralar & Token', icon: Camera },
+              { key: 'notifications', label: 'Audit & Xabarlar', icon: Bell },
+              { key: 'settings', label: 'Tizim & Sozlamalar', icon: Settings },
+            ]
 
   const currentTitle =
     activeTab === 'profile'

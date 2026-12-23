@@ -10,6 +10,7 @@ class UserRole(str, enum.Enum):
     SUPERADMIN = "SUPERADMIN"             # Sayt & Server / DevOps ma'murlari (/admin)
     MINISTRY_VIEWER = "MINISTRY_VIEWER"   # Xalq Ta'limi / MMTV / Hokimlik (Faqat ko'rish - Read-Only)
     SCHOOL_ADMIN = "SCHOOL_ADMIN"         # Maktab boshqaruvi (1 maktab = 1 login)
+    TEACHER = "TEACHER"                   # O'qituvchi / Sinf rahbari (/teacher)
 
 
 class User(Base):
@@ -17,6 +18,7 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     school_id: Mapped[str] = mapped_column(String(36), ForeignKey("schools.id", ondelete="SET NULL"), nullable=True)
+    teacher_id: Mapped[str] = mapped_column(String(36), ForeignKey("teachers.id", ondelete="SET NULL"), nullable=True)
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=True)
     full_name: Mapped[str] = mapped_column(String(100), nullable=True)

@@ -57,7 +57,7 @@ const PORTAL_META: Record<
   school: {
     badge: 'EDUGATE /school',
     title: 'Maktab kabineti',
-    subtitle: 'Faqat o‘z maktabingiz o‘quvchilari, darvoza davomati va dars vaqtlarini boshqaring.',
+    subtitle: 'Faqat o‘z maktabingiz o‘quvchilari, sinflari va o‘qituvchilarini boshqaring.',
     placeholder: 'maktab_logini',
     accent: '#10b981',
     allowedRole: 'SCHOOL_ADMIN',
@@ -65,8 +65,23 @@ const PORTAL_META: Record<
     Icon: School,
     bullets: [
       { label: 'Kirish/Chiqish', value: '1+1 / kun' },
-      { label: 'Dars vaqti', value: 'Shaxsiy' },
-      { label: 'Ma’lumot', value: 'Izolyatsiya' },
+      { label: 'Sinf vaqtlari', value: 'Alohida' },
+      { label: 'O‘qituvchi', value: 'Login' },
+    ],
+  },
+  teacher: {
+    badge: 'EDUGATE /teacher',
+    title: 'O‘qituvchi kabineti',
+    subtitle: 'Faqat o‘z sinfingiz o‘quvchilari va kunlik davomatini kuzating.',
+    placeholder: 'oqituvchi_logini',
+    accent: '#f59e0b',
+    allowedRole: 'TEACHER',
+    wrongRoleMsg: 'Ushbu sahifa faqat O‘qituvchi hisobi uchun.',
+    Icon: UserIcon,
+    bullets: [
+      { label: 'Qamrov', value: 'O‘z sinfi' },
+      { label: 'Davomat', value: '1+1 / kun' },
+      { label: 'Kirish', value: 'Shaxsiy' },
     ],
   },
 }

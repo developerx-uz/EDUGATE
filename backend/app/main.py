@@ -31,6 +31,7 @@ async def _run_auto_migrations(conn):
         ("students", "gender", "VARCHAR(1)"),
         ("users", "role", "VARCHAR(50) DEFAULT 'SUPERADMIN'"),
         ("users", "school_id", "VARCHAR(36)"),
+        ("users", "teacher_id", "VARCHAR(36)"),
     ]
 
     for table, col, col_def in migrations:
@@ -48,14 +49,15 @@ async def _run_auto_migrations(conn):
             logger.warning(f"Auto-migration skipped ({table}.{col}): {exc}")
 
     try:
+        await conn.execute(text("DROP INDEX IF EXISTS uq_users_school_id;"))
         await conn.execute(
             text(
-                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_school_id "
-                "ON users (school_id) WHERE school_id IS NOT NULL;"
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_school_admin_school_id "
+                "ON users (school_id) WHERE school_id IS NOT NULL AND role = 'SCHOOL_ADMIN';"
             )
         )
     except Exception as exc:
-        logger.warning(f"Index uq_users_school_id creation skipped: {exc}")
+        logger.warning(f"Index uq_users_school_admin_school_id creation skipped: {exc}")
 
 
 @asynccontextmanager
