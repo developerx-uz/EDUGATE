@@ -1,0 +1,169 @@
+import { useState, type FormEvent } from 'react'
+import { Plus, Trash2, X } from 'lucide-react'
+import { api } from '../lib/api'
+import type { School } from '../types'
+
+interface SchoolsViewProps {
+  schools: School[]
+  canEdit: boolean
+  isSuperadmin: boolean
+  onReload: () => void
+}
+
+export function SchoolsView({ schools, canEdit, isSuperadmin, onReload }: SchoolsViewProps) {
+  const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [form, setForm] = useState({
+    name: '',
+    code: '',
+    address: '',
+    phone: '',
+    admin_username: '',
+    admin_password: '',
+  })
+
+  async function handleCreate(e: FormEvent) {
+    e.preventDefault()
+    setError('')
+    setSaving(true)
+    try {
+      await api.createSchool(form)
+      setForm({ name: '', code: '', address: '', phone: '', admin_username: '', admin_password: '' })
+      setOpen(false)
+      onReload()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete(id: string, name: string) {
+    if (!confirm(`"${name}" maktabini o‘chirishni tasdiqlaysizmi?`)) return
+    try {
+      await api.deleteSchool(id)
+      onReload()
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'O‘chirib bo‘lmadi')
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+          Jami {schools.length} ta maktab ro‘yxatga olingan
+        </p>
+        {canEdit && isSuperadmin && (
+          <button onClick={() => setOpen(true)} className="btn-primary">
+            <Plus className="w-4 h-4" />
+            Maktab qo‘shish
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {schools.map((sc) => (
+          <div key={sc.id} className="surface-card surface-card-hover p-5 flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                  {sc.name}
+                </div>
+                <div className="text-[11px] font-mono mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  {sc.code}
+                </div>
+              </div>
+              {canEdit && isSuperadmin && (
+                <button
+                  onClick={() => handleDelete(sc.id, sc.name)}
+                  className="p-1.5 rounded-lg hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer shrink-0"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="surface-elevated p-2.5 text-center">
+                <div className="text-sm font-bold font-mono" style={{ color: 'var(--text-primary)' }}>
+                  {sc.students_count ?? 0}
+                </div>
+                <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  O‘quvchi
+                </div>
+              </div>
+              <div className="surface-elevated p-2.5 text-center">
+                <div className="text-sm font-bold font-mono" style={{ color: 'var(--text-primary)' }}>
+                  {sc.classes_count ?? 0}
+                </div>
+                <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  Sinf
+                </div>
+              </div>
+              <div className="surface-elevated p-2.5 text-center">
+                <div className="text-sm font-bold font-mono text-indigo-500">
+                  {sc.attendance_rate ?? 0}%
+                </div>
+                <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  Davomat
+                </div>
+              </div>
+            </div>
+
+            <div className="text-[11px] flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+              <span className="truncate">{sc.address || 'Manzil kiritilmagan'}</span>
+              <span className="font-mono shrink-0 ml-2">
+                {sc.online_devices_count ?? 0}/{sc.devices_count ?? 0} cam
+              </span>
+            </div>
+          </div>
+        ))}
+        {schools.length === 0 && (
+          <div className="surface-card p-10 text-center text-xs md:col-span-2 xl:col-span-3" style={{ color: 'var(--text-muted)' }}>
+            Hozircha maktablar qo‘shilmagan
+          </div>
+        )}
+      </div>
+
+      {/* Create Modal */}
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="surface-card w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Yangi maktab qo‘shish
+              </h3>
+              <button onClick={() => setOpen(false)} className="p-1 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreate} className="space-y-3">
+              <input className="input-field" placeholder="Maktab nomi (masalan: 15-IDUM)" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <div className="grid grid-cols-2 gap-3">
+                <input className="input-field" placeholder="Kod (SCH015)" required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
+                <input className="input-field" placeholder="Telefon" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              </div>
+              <input className="input-field" placeholder="Manzil" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <input className="input-field" placeholder="Maktab logini" required value={form.admin_username} onChange={(e) => setForm({ ...form, admin_username: e.target.value })} />
+                <input className="input-field" type="password" placeholder="Parol" required value={form.admin_password} onChange={(e) => setForm({ ...form, admin_password: e.target.value })} />
+              </div>
+              {error && <div className="text-xs text-rose-400">{error}</div>}
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setOpen(false)} className="btn-secondary">
+                  Bekor qilish
+                </button>
+                <button type="submit" disabled={saving} className="btn-primary">
+                  {saving ? 'Saqlanmoqda...' : 'Saqlash'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
