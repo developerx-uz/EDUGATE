@@ -2005,10 +2005,12 @@ html.light aside.sidebar-container.collapsed .sidebar-search-btn:hover {
             </div>
             <div>
                 <label class="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Holati</label>
-                <select x-model="attendanceFilter.status" class="w-full px-3 py-2 bg-slate-800/80 border border-slate-700/60 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500">
+                <select x-model="attendanceFilter.status" @change="fetchDailySummary()" class="w-full px-3 py-2 bg-slate-800/80 border border-slate-700/60 rounded-xl text-white text-xs focus:outline-none focus:border-indigo-500">
                     <option value="">Hammasi</option>
                     <option value="ON_TIME">O'z vaqtida</option>
                     <option value="LATE">Kechikkan</option>
+                    <option value="ABSENT">Kelmadi (ABSENT)</option>
+                    <option value="EXITED">Chiqib ketgan</option>
                     <option value="EARLY_LEAVE">Erta chiqish</option>
                 </select>
             </div>
@@ -2017,6 +2019,68 @@ html.light aside.sidebar-container.collapsed .sidebar-search-btn:hover {
                 <input type="text" x-model="attendanceFilter.class_name" placeholder="Masalan: 8-B"
                        class="w-full px-3 py-2 bg-slate-800/80 border border-slate-700/60 rounded-xl text-white text-xs placeholder-slate-500 focus:outline-none focus:border-indigo-500">
             </div>
+        </div>
+    </div>
+
+    <!-- Daily 1-Entry / 1-Exit / Absent Summary -->
+    <div class="glass-card rounded-2xl overflow-hidden shadow-xl border border-slate-800">
+        <div class="px-6 py-4 bg-slate-800/60 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                    <i class="fas fa-door-open text-indigo-400"></i>
+                    Kunlik Darvoza Nazorati (1 Kirish / 1 Chiqish / Kelmadi)
+                </h3>
+                <p class="text-[11px] text-slate-400 mt-0.5">
+                    Jami: <span class="text-white font-semibold" x-text="dailySummary.total_students"></span> |
+                    Keldi: <span class="text-emerald-400 font-semibold" x-text="dailySummary.present_count"></span> |
+                    Kelmadi: <span class="text-rose-400 font-semibold" x-text="dailySummary.absent_count"></span> |
+                    Davomat: <span class="text-indigo-400 font-semibold" x-text="(dailySummary.attendance_rate || 0) + '%'"></span>
+                </p>
+            </div>
+            <button @click="fetchDailySummary()" class="px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-lg text-xs font-semibold transition cursor-pointer">
+                <i class="fas fa-arrows-rotate mr-1"></i> Xulosani yangilash
+            </button>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="bg-slate-800/40 text-slate-400 text-xs uppercase font-semibold border-b border-slate-800">
+                    <tr>
+                        <th class="px-6 py-3">O'quvchi</th>
+                        <th class="px-6 py-3">Sinf</th>
+                        <th class="px-6 py-3">Keldi</th>
+                        <th class="px-6 py-3">Ketdi</th>
+                        <th class="px-6 py-3">Holat</th>
+                        <th class="px-6 py-3 text-right">Face ID</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/50">
+                    <template x-for="row in (dailySummary.rows || [])" :key="row.student_id">
+                        <tr class="hover:bg-slate-800/30 transition">
+                            <td class="px-6 py-3">
+                                <span class="font-semibold text-white block" x-text="row.student_name"></span>
+                                <span class="text-[10px] text-slate-500 font-mono" x-text="row.student_code"></span>
+                            </td>
+                            <td class="px-6 py-3 text-xs text-slate-300" x-text="row.class_name"></td>
+                            <td class="px-6 py-3 text-xs font-mono text-emerald-400" x-text="row.entry_time ? formatDate(row.entry_time) : '—'"></td>
+                            <td class="px-6 py-3 text-xs font-mono text-blue-400" x-text="row.exit_time ? formatDate(row.exit_time) : '—'"></td>
+                            <td class="px-6 py-3">
+                                <span x-show="row.entry_status === 'ON_TIME'" class="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs font-semibold">Keldi</span>
+                                <span x-show="row.entry_status === 'LATE'" class="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs font-semibold">Kechikdi</span>
+                                <span x-show="row.entry_status === 'ABSENT'" class="px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20 text-xs font-semibold">Kelmadi</span>
+                            </td>
+                            <td class="px-6 py-3 text-right text-xs">
+                                <span x-show="row.has_face_encoding" class="text-emerald-400 font-semibold"><i class="fas fa-circle-check"></i> Ulangan</span>
+                                <span x-show="!row.has_face_encoding" class="text-slate-500">Yo'q</span>
+                            </td>
+                        </tr>
+                    </template>
+                    <tr x-show="!dailySummary.rows || dailySummary.rows.length === 0">
+                        <td colspan="6" class="px-6 py-8 text-center text-slate-500 text-xs">
+                            Tanlangan filtr bo'yicha o'quvchilar topilmadi
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
     </div>
 
@@ -4252,6 +4316,17 @@ const EdugateAPI = {
         if (filters.status) params.push('status=' + encodeURIComponent(filters.status));
         if (params.length) url += '?' + params.join('&');
         return await this.request(url);
+    },
+
+    async getDailySummary(filters = {}) {
+        let url = '/api/v1/attendance/daily-summary';
+        const params = [];
+        if (filters.date) params.push('date=' + encodeURIComponent(filters.date));
+        if (filters.school_id) params.push('school_id=' + encodeURIComponent(filters.school_id));
+        if (filters.class_name) params.push('class_name=' + encodeURIComponent(filters.class_name));
+        if (filters.status) params.push('status=' + encodeURIComponent(filters.status));
+        if (params.length) url += '?' + params.join('&');
+        return await this.request(url);
     }
 };
 
@@ -4854,6 +4929,19 @@ function adminApp() {
         autoRefresh: true,
         attendanceDate: new Date().toISOString().split('T')[0],
         attendanceFilter: { school_id: '', class_name: '', status: '' },
+        attendanceViewMode: 'daily',
+        dailySummary: {
+            date: '',
+            total_students: 0,
+            present_count: 0,
+            on_time_count: 0,
+            late_count: 0,
+            exited_count: 0,
+            early_leave_count: 0,
+            absent_count: 0,
+            attendance_rate: 0,
+            rows: []
+        },
 
         // ===== REAL-TIME 1-SECOND PULSE ENGINE =====
         isSyncing: false,
@@ -5375,6 +5463,18 @@ function adminApp() {
         async fetchTodayLogs() {
             try {
                 this.todayLogs = await EdugateAPI.getTodayLogs({
+                    date: this.attendanceDate,
+                    school_id: this.attendanceFilter.school_id,
+                    class_name: this.attendanceFilter.class_name,
+                    status: this.attendanceFilter.status
+                });
+                await this.fetchDailySummary();
+            } catch (e) {}
+        },
+
+        async fetchDailySummary() {
+            try {
+                this.dailySummary = await EdugateAPI.getDailySummary({
                     date: this.attendanceDate,
                     school_id: this.attendanceFilter.school_id,
                     class_name: this.attendanceFilter.class_name,

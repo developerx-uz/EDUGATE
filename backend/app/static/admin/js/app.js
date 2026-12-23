@@ -380,6 +380,19 @@ function adminApp() {
         autoRefresh: true,
         attendanceDate: new Date().toISOString().split('T')[0],
         attendanceFilter: { school_id: '', class_name: '', status: '' },
+        attendanceViewMode: 'daily',
+        dailySummary: {
+            date: '',
+            total_students: 0,
+            present_count: 0,
+            on_time_count: 0,
+            late_count: 0,
+            exited_count: 0,
+            early_leave_count: 0,
+            absent_count: 0,
+            attendance_rate: 0,
+            rows: []
+        },
 
         // ===== REAL-TIME 1-SECOND PULSE ENGINE =====
         isSyncing: false,
@@ -901,6 +914,18 @@ function adminApp() {
         async fetchTodayLogs() {
             try {
                 this.todayLogs = await EdugateAPI.getTodayLogs({
+                    date: this.attendanceDate,
+                    school_id: this.attendanceFilter.school_id,
+                    class_name: this.attendanceFilter.class_name,
+                    status: this.attendanceFilter.status
+                });
+                await this.fetchDailySummary();
+            } catch (e) {}
+        },
+
+        async fetchDailySummary() {
+            try {
+                this.dailySummary = await EdugateAPI.getDailySummary({
                     date: this.attendanceDate,
                     school_id: this.attendanceFilter.school_id,
                     class_name: this.attendanceFilter.class_name,

@@ -331,6 +331,17 @@ const EdugateAPI = {
         if (filters.status) params.push('status=' + encodeURIComponent(filters.status));
         if (params.length) url += '?' + params.join('&');
         return await this.request(url);
+    },
+
+    async getDailySummary(filters = {}) {
+        let url = '/api/v1/attendance/daily-summary';
+        const params = [];
+        if (filters.date) params.push('date=' + encodeURIComponent(filters.date));
+        if (filters.school_id) params.push('school_id=' + encodeURIComponent(filters.school_id));
+        if (filters.class_name) params.push('class_name=' + encodeURIComponent(filters.class_name));
+        if (filters.status) params.push('status=' + encodeURIComponent(filters.status));
+        if (params.length) url += '?' + params.join('&');
+        return await this.request(url);
     }
 };
 

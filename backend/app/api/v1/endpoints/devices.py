@@ -1,4 +1,5 @@
 from typing import List, Optional
+import json
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -9,6 +10,7 @@ from app.core.database import get_db
 from app.core.security import generate_device_token
 from app.models.device import Device
 from app.models.school import School
+from app.models.student import Student
 from app.models.user import User, UserRole
 from app.schemas.device import DeviceCreate, DeviceUpdate, DeviceHeartbeatRequest, DeviceOut
 from app.api.deps import get_current_user, get_current_device, require_not_read_only
@@ -158,4 +160,53 @@ async def device_heartbeat(
         "device_id": device.id,
         "device_name": device.name,
         "last_heartbeat": now_local.isoformat(),
+    }
+
+
+@router.get("/face-gallery", summary="Kamera/Edge qurilma uchun maktab o'quvchilarining yuz vektorlari")
+async def get_device_face_gallery(
+    device: Device = Depends(get_current_device),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(Student)
+            .filter(
+                Student.school_id == device.school_id,
+                Student.is_active == True,
+                Student.face_encoding.is_not(None),
+            )
+            .order_by(Student.class_name.asc(), Student.last_name.asc())
+        )
+    ).scalars().all()
+
+    items = []
+    for st in rows:
+        raw = (st.face_encoding or "").strip()
+        if not raw.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        vector = parsed.get("vector")
+        if not isinstance(vector, list) or len(vector) < 32:
+            continue
+        items.append(
+            {
+                "student_id": st.id,
+                "student_code": st.student_code,
+                "full_name": st.full_name,
+                "class_name": st.class_name,
+                "model": parsed.get("model", "sface_onnx"),
+                "vector": vector,
+            }
+        )
+
+    return {
+        "school_id": device.school_id,
+        "device_id": device.id,
+        "count": len(items),
+        "synced_at": get_local_now().isoformat(),
+        "students": items,
     }

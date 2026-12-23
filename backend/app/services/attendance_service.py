@@ -1,4 +1,4 @@
-from datetime import time
+from datetime import datetime, time
 import logging
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -10,7 +10,7 @@ from app.models.device import Device, DeviceDirection
 from app.models.attendance import AttendanceLog, AttendanceEventType, AttendanceStatus
 from app.schemas.attendance import AttendanceEventCreate, AttendanceEventResponse
 from app.core.redis import debounce_manager
-from app.core.config import get_local_now, to_local_naive
+from app.core.config import settings, get_local_now, to_local_naive
 from app.services.image_utils import save_base64_image
 from app.services.notifier import notifier
 from app.services.settings_service import get_effective_settings
@@ -79,6 +79,9 @@ class AttendanceService:
 
         eff_settings = await get_effective_settings(db, student.school_id)
 
+        # Mahalliy vaqt (kunlik 1 kirish + 1 chiqish tekshiruvi uchun oldin aniqlaymiz)
+        event_time = to_local_naive(event.event_time) if event.event_time else now_local
+
         # Agar qurilma faqat kirish yoki faqat chiqishga sozlangan bo'lsa, moslash
         effective_event_type = event.event_type
         if device and device.direction == DeviceDirection.IN:
@@ -86,7 +89,110 @@ class AttendanceService:
         elif device and device.direction == DeviceDirection.OUT:
             effective_event_type = AttendanceEventType.EXIT
 
-        # 2. Yo'nalish bo'yicha Anti-Passback / Debounce (BIDIRECTIONAL kameralarda ENTRY/EXIT alohida)
+        # 2. Kunlik "1 kirish + 1 chiqish" nazorati (bitta darvoza kamerasi uchun)
+        if settings.DAILY_SINGLE_GATE_MODE:
+            day_start = datetime.combine(event_time.date(), time.min)
+            day_end = datetime.combine(event_time.date(), time.max)
+            today_logs_res = await db.execute(
+                select(AttendanceLog)
+                .filter(
+                    AttendanceLog.student_id == student.id,
+                    AttendanceLog.event_time >= day_start,
+                    AttendanceLog.event_time <= day_end,
+                )
+                .order_by(AttendanceLog.event_time.asc())
+            )
+            today_logs = today_logs_res.scalars().all()
+            first_entry = next((l for l in today_logs if l.event_type == AttendanceEventType.ENTRY), None)
+            first_exit = next((l for l in today_logs if l.event_type == AttendanceEventType.EXIT), None)
+
+            if event.auto_direction and (device is None or device.direction == DeviceDirection.BIDIRECTIONAL):
+                if first_entry is None:
+                    effective_event_type = AttendanceEventType.ENTRY
+                elif first_exit is None:
+                    elapsed_seconds = (event_time - first_entry.event_time).total_seconds()
+                    min_exit_gap = max(60, settings.EXIT_MIN_INTERVAL_MINUTES * 60)
+                    if elapsed_seconds < min_exit_gap:
+                        await db.commit()
+                        return AttendanceEventResponse(
+                            status="IGNORED_ALREADY_RECORDED",
+                            message=(
+                                f"{student.full_name} bugun kirishga allaqachon qayd etilgan. "
+                                f"Chiqish {settings.EXIT_MIN_INTERVAL_MINUTES} daqiqadan so'ng yoziladi."
+                            ),
+                            is_debounced=True,
+                            student_name=student.full_name,
+                            event_type=AttendanceEventType.ENTRY,
+                            event_time=first_entry.event_time,
+                            attendance_status=first_entry.status,
+                        )
+                    effective_event_type = AttendanceEventType.EXIT
+                else:
+                    await db.commit()
+                    return AttendanceEventResponse(
+                        status="IGNORED_ALREADY_RECORDED",
+                        message=(
+                            f"{student.full_name} bugun kirish va chiqishga to'liq qayd etilgan."
+                        ),
+                        is_debounced=True,
+                        student_name=student.full_name,
+                        event_type=AttendanceEventType.EXIT,
+                        event_time=first_exit.event_time,
+                        attendance_status=first_exit.status,
+                    )
+            else:
+                # Aniq ENTRY / EXIT yuborilganda ham dublikatni bloklaymiz
+                if effective_event_type == AttendanceEventType.ENTRY and first_entry is not None:
+                    # Agar tezkor spam bo'lsa (debounce oynasi ichida), eski statusni saqlaymiz
+                    direction_key = effective_event_type.value
+                    if await debounce_manager.is_debounced(student.id, direction_key):
+                        await db.commit()
+                        return AttendanceEventResponse(
+                            status="IGNORED_DEBOUNCED",
+                            message=(
+                                f"Takroriy signal inkor qilindi: {student.full_name} oxirgi "
+                                f"{eff_settings.debounce_minutes} daqiqada qayd etilgan."
+                            ),
+                            is_debounced=True,
+                            student_name=student.full_name,
+                            event_type=effective_event_type,
+                        )
+                    await db.commit()
+                    return AttendanceEventResponse(
+                        status="IGNORED_ALREADY_RECORDED",
+                        message=f"{student.full_name} bugun kirishga allaqachon qayd etilgan.",
+                        is_debounced=True,
+                        student_name=student.full_name,
+                        event_type=AttendanceEventType.ENTRY,
+                        event_time=first_entry.event_time,
+                        attendance_status=first_entry.status,
+                    )
+                if effective_event_type == AttendanceEventType.EXIT and first_exit is not None:
+                    direction_key = effective_event_type.value
+                    if await debounce_manager.is_debounced(student.id, direction_key):
+                        await db.commit()
+                        return AttendanceEventResponse(
+                            status="IGNORED_DEBOUNCED",
+                            message=(
+                                f"Takroriy signal inkor qilindi: {student.full_name} oxirgi "
+                                f"{eff_settings.debounce_minutes} daqiqada qayd etilgan."
+                            ),
+                            is_debounced=True,
+                            student_name=student.full_name,
+                            event_type=effective_event_type,
+                        )
+                    await db.commit()
+                    return AttendanceEventResponse(
+                        status="IGNORED_ALREADY_RECORDED",
+                        message=f"{student.full_name} bugun chiqishga allaqachon qayd etilgan.",
+                        is_debounced=True,
+                        student_name=student.full_name,
+                        event_type=AttendanceEventType.EXIT,
+                        event_time=first_exit.event_time,
+                        attendance_status=first_exit.status,
+                    )
+
+        # 3. Yo'nalish bo'yicha Anti-Passback / Debounce (BIDIRECTIONAL kameralarda ENTRY/EXIT alohida)
         direction_key = effective_event_type.value
         is_debounced = await debounce_manager.is_debounced(student.id, direction_key)
         if is_debounced:
@@ -102,8 +208,7 @@ class AttendanceService:
                 event_type=effective_event_type,
             )
 
-        # 3. Mahalliy vaqt va kechikish/erta ketishni hisoblash
-        event_time = to_local_naive(event.event_time) if event.event_time else now_local
+        # 4. Kechikish / erta ketishni hisoblash
         attendance_status = AttendanceStatus.ON_TIME
         is_late = False
         is_early_leave = False

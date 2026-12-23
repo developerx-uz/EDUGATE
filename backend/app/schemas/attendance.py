@@ -10,6 +10,7 @@ class AttendanceEventCreate(BaseModel):
     student_code: Optional[str] = Field(None, description="O'quvchi kodi (SCH01-001)")
     rfid_card_id: Optional[str] = Field(None, description="Turniket karta kodi")
     event_type: AttendanceEventType = Field(AttendanceEventType.ENTRY, description="Kirish yoki Chiqish")
+    auto_direction: bool = Field(default=False, description="Bitta darvoza kamerasi uchun avtomatik 1-chi=ENTRY, 2-chi=EXIT")
     event_time: Optional[datetime] = Field(None, description="Voqea sodir bo'lgan vaqt (ixtiyoriy)")
     confidence: float = Field(default=1.0, ge=0.0, le=1.0, description="Yuz tanish aniqligi (0..1)")
     snapshot_base64: Optional[str] = Field(None, description="Kamera olgan kadr (ixtiyoriy)")
@@ -73,3 +74,33 @@ class AbsenceReasonOut(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DailyAttendanceRow(BaseModel):
+    student_id: str
+    student_code: str
+    student_name: str
+    class_name: str
+    school_id: str
+    school_name: Optional[str] = None
+    entry_time: Optional[datetime] = None
+    exit_time: Optional[datetime] = None
+    entry_status: str = "ABSENT"  # ON_TIME | LATE | ABSENT
+    exit_status: Optional[str] = None  # ON_TIME | EARLY_LEAVE | None
+    entry_device: Optional[str] = None
+    exit_device: Optional[str] = None
+    snapshot_path: Optional[str] = None
+    has_face_encoding: bool = False
+
+
+class DailyAttendanceSummary(BaseModel):
+    date: str
+    total_students: int
+    present_count: int
+    on_time_count: int
+    late_count: int
+    exited_count: int
+    early_leave_count: int
+    absent_count: int
+    attendance_rate: float
+    rows: list[DailyAttendanceRow]

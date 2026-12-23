@@ -26,6 +26,8 @@ from app.schemas.attendance import (
     AbsenceReasonCreate,
     AbsenceReasonOut,
     AbsenceStatusUpdate,
+    DailyAttendanceRow,
+    DailyAttendanceSummary,
 )
 from app.services.attendance_service import AttendanceService
 from app.services.audit_service import record_audit, get_role_str
@@ -116,6 +118,135 @@ async def get_today_attendance(
     result = await db.execute(query)
     logs = result.scalars().all()
     return [_serialize_log(log) for log in logs]
+
+
+@router.get("/daily-summary", response_model=DailyAttendanceSummary, summary="Kunlik 1-kirish/1-chiqish va kelmaganlar hisoboti")
+async def get_daily_attendance_summary(
+    school_id: Optional[str] = Query(None),
+    class_name: Optional[str] = Query(None),
+    status_filter: Optional[str] = Query(None, alias="status"),
+    date_str: Optional[str] = Query(None, alias="date"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    role_str = get_role_str(current_user)
+    if role_str == UserRole.SCHOOL_ADMIN.value and current_user.school_id:
+        school_id = current_user.school_id
+
+    target_date = get_local_now().date()
+    if date_str:
+        try:
+            target_date = date.fromisoformat(date_str.strip())
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Sana formati YYYY-MM-DD bo'lishi kerak.")
+
+    day_start = datetime.combine(target_date, datetime.min.time())
+    day_end = datetime.combine(target_date, datetime.max.time())
+
+    st_query = (
+        select(Student)
+        .options(selectinload(Student.school))
+        .filter(Student.is_active == True)
+        .order_by(Student.class_name.asc(), Student.last_name.asc(), Student.first_name.asc())
+    )
+    if school_id:
+        st_query = st_query.filter(Student.school_id == school_id)
+    if class_name:
+        st_query = st_query.filter(Student.class_name.ilike(f"%{class_name.strip()}%"))
+
+    students = (await db.execute(st_query)).scalars().all()
+    student_ids = [s.id for s in students]
+
+    logs_by_student: dict[str, list[AttendanceLog]] = {}
+    if student_ids:
+        logs_res = await db.execute(
+            select(AttendanceLog)
+            .options(selectinload(AttendanceLog.device))
+            .filter(
+                AttendanceLog.student_id.in_(student_ids),
+                AttendanceLog.event_time >= day_start,
+                AttendanceLog.event_time <= day_end,
+            )
+            .order_by(AttendanceLog.event_time.asc())
+        )
+        for lg in logs_res.scalars().all():
+            logs_by_student.setdefault(lg.student_id, []).append(lg)
+
+    rows: list[DailyAttendanceRow] = []
+    present_count = 0
+    on_time_count = 0
+    late_count = 0
+    exited_count = 0
+    early_leave_count = 0
+    absent_count = 0
+
+    for st in students:
+        st_logs = logs_by_student.get(st.id, [])
+        first_entry = next((l for l in st_logs if l.event_type == AttendanceEventType.ENTRY), None)
+        last_exit = next((l for l in reversed(st_logs) if l.event_type == AttendanceEventType.EXIT), None)
+
+        if first_entry:
+            present_count += 1
+            entry_status = first_entry.status.value
+            if entry_status == "LATE":
+                late_count += 1
+            else:
+                on_time_count += 1
+        else:
+            absent_count += 1
+            entry_status = "ABSENT"
+
+        exit_status = None
+        if last_exit:
+            exited_count += 1
+            exit_status = last_exit.status.value
+            if exit_status == "EARLY_LEAVE":
+                early_leave_count += 1
+
+        row = DailyAttendanceRow(
+            student_id=st.id,
+            student_code=st.student_code,
+            student_name=st.full_name,
+            class_name=st.class_name,
+            school_id=st.school_id,
+            school_name=st.school.name if st.school else None,
+            entry_time=first_entry.event_time if first_entry else None,
+            exit_time=last_exit.event_time if last_exit else None,
+            entry_status=entry_status,
+            exit_status=exit_status,
+            entry_device=first_entry.device.name if (first_entry and first_entry.device) else None,
+            exit_device=last_exit.device.name if (last_exit and last_exit.device) else None,
+            snapshot_path=(first_entry.snapshot_path if first_entry else None) or (last_exit.snapshot_path if last_exit else None),
+            has_face_encoding=bool(st.face_encoding),
+        )
+        rows.append(row)
+
+    total_students = len(students)
+    attendance_rate = round((present_count / total_students) * 100.0, 1) if total_students else 0.0
+
+    if status_filter:
+        sf = status_filter.strip().upper()
+        if sf == "PRESENT":
+            rows = [r for r in rows if r.entry_status != "ABSENT"]
+        elif sf == "EXITED":
+            rows = [r for r in rows if r.exit_time is not None]
+        elif sf == "EARLY_LEAVE":
+            rows = [r for r in rows if r.exit_status == "EARLY_LEAVE"]
+        else:
+            rows = [r for r in rows if r.entry_status == sf]
+
+    return DailyAttendanceSummary(
+        date=target_date.isoformat(),
+        total_students=total_students,
+        present_count=present_count,
+        on_time_count=on_time_count,
+        late_count=late_count,
+        exited_count=exited_count,
+        early_leave_count=early_leave_count,
+        absent_count=absent_count,
+        attendance_rate=attendance_rate,
+        rows=rows,
+    )
 
 
 @router.get("/student/{student_id}/today", summary="O'quvchining bugungi davomat holati (Bot va Kabinet uchun)")

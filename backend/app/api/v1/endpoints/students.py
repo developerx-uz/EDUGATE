@@ -1,7 +1,8 @@
 from typing import List, Optional, Any
+import json
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +40,12 @@ class GovVerifyResponse(BaseModel):
 class PhotoUploadRequest(BaseModel):
     student_id: str
     image_base64: str
+
+
+class FaceEncodingRequest(BaseModel):
+    embedding: List[float] = Field(..., min_length=32, max_length=1024, description="Yuz vektori (masalan SFace 128-d)")
+    model_name: str = Field(default="sface_onnx", max_length=64)
+    image_base64: Optional[str] = None
 
 
 @router.post(
@@ -174,6 +181,92 @@ async def upload_student_photo_base64(
         "photo_path": rel_path,
         "has_face_encoding": True,
     }
+
+
+@router.post(
+    "/{student_id}/face-encoding",
+    summary="O'quvchining yuz vektorini (Face Embedding) saqlash",
+)
+async def save_student_face_encoding(
+    student_id: str,
+    request: Request,
+    payload: FaceEncodingRequest,
+    current_user: User = Depends(require_not_read_only),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    student = (await db.execute(select(Student).filter(Student.id == student_id))).scalar_one_or_none()
+    if not student:
+        raise HTTPException(status_code=404, detail="O'quvchi topilmadi")
+
+    if current_user.role == UserRole.SCHOOL_ADMIN and student.school_id != current_user.school_id:
+        raise HTTPException(status_code=403, detail="Boshqa maktab o'quvchisini tahrirlash taqiqlangan.")
+
+    photo_path = student.photo_path
+    if payload.image_base64:
+        try:
+            photo_path, _ = save_base64_image(
+                payload.image_base64,
+                subfolder="students",
+                filename_prefix=f"student_{student.id}",
+            )
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=str(ve))
+
+    student.face_encoding = json.dumps(
+        {"model": payload.model_name, "dim": len(payload.embedding), "vector": payload.embedding},
+        separators=(",", ":"),
+    )
+    student.photo_path = photo_path
+
+    await record_audit(
+        db,
+        user=current_user,
+        action="STUDENT_FACE_ENROLL",
+        target_type="STUDENT",
+        target_id=student.id,
+        details=f"{student.full_name} yuz vektori ({payload.model_name}, {len(payload.embedding)}-d) saqlandi",
+        request=request,
+    )
+    await db.commit()
+    return {
+        "status": "ok",
+        "student_id": student.id,
+        "student_code": student.student_code,
+        "model": payload.model_name,
+        "dim": len(payload.embedding),
+        "photo_path": photo_path,
+    }
+
+
+@router.delete(
+    "/{student_id}/face-encoding",
+    summary="O'quvchining yuz vektorini o'chirish (shaxsiy ma'lumotlar himoyasi)",
+)
+async def delete_student_face_encoding(
+    student_id: str,
+    request: Request,
+    current_user: User = Depends(require_not_read_only),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    student = (await db.execute(select(Student).filter(Student.id == student_id))).scalar_one_or_none()
+    if not student:
+        raise HTTPException(status_code=404, detail="O'quvchi topilmadi")
+
+    if current_user.role == UserRole.SCHOOL_ADMIN and student.school_id != current_user.school_id:
+        raise HTTPException(status_code=403, detail="Boshqa maktab o'quvchisini tahrirlash taqiqlangan.")
+
+    student.face_encoding = None
+    await record_audit(
+        db,
+        user=current_user,
+        action="STUDENT_FACE_DELETE",
+        target_type="STUDENT",
+        target_id=student.id,
+        details=f"{student.full_name} yuz vektori o'chirildi",
+        request=request,
+    )
+    await db.commit()
+    return {"status": "deleted", "student_id": student.id}
 
 
 @router.post("/", response_model=StudentOut, status_code=status.HTTP_201_CREATED, summary="Yangi o'quvchi qo'shish")

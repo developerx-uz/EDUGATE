@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     REDIS_DB: int = 0
     DEBOUNCE_MINUTES: int = 15
     DEVICE_OFFLINE_SECONDS: int = 300
+    DAILY_SINGLE_GATE_MODE: bool = True
+    EXIT_MIN_INTERVAL_MINUTES: int = 30
 
     # Maktab vaqtlari va mintaqaviy vaqt (Asia/Tashkent UTC+5)
     TIMEZONE: str = "Asia/Tashkent"

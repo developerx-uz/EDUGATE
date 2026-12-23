@@ -29,8 +29,10 @@ class EdugateEdgeClient:
         buffer_db_path: str = "edge_offline_buffer.db",
     ):
         base = core_api_url.rstrip("/")
+        self.base_url = base
         self.event_url = f"{base}/api/v1/attendance/event"
         self.heartbeat_url = f"{base}/api/v1/devices/heartbeat"
+        self.gallery_url = f"{base}/api/v1/devices/face-gallery"
         self.headers = {
             "X-Device-Token": device_token,
             "Content-Type": "application/json",
@@ -67,6 +69,18 @@ class EdugateEdgeClient:
             logger.debug(f"Heartbeat xatosi: {e}")
             return False
 
+    def fetch_face_gallery(self, timeout: int = 8) -> Optional[dict]:
+        """Serverdan shu qurilma maktabining yuz vektorlari galereyasini yuklab oladi."""
+        try:
+            resp = requests.get(self.gallery_url, headers=self.headers, timeout=timeout)
+            if resp.status_code == 200:
+                return resp.json()
+            logger.warning("Galereya olishda javob: %s - %s", resp.status_code, resp.text)
+            return None
+        except requests.exceptions.RequestException as e:
+            logger.warning("Galereya sinxronizatsiyasi amalga oshmadi: %s", e)
+            return None
+
     def send_detection(
         self,
         student_code: Optional[str] = None,
@@ -74,19 +88,24 @@ class EdugateEdgeClient:
         event_type: str = "ENTRY",
         confidence: float = 0.95,
         event_time: Optional[str] = None,
+        auto_direction: bool = False,
+        snapshot_base64: Optional[str] = None,
     ) -> bool:
         # Avval buferdagi eski hodisalarni uzatishga harakat qilamiz
         self.flush_offline_buffer()
 
         payload = {
             "event_type": event_type,
-            "confidence": confidence,
+            "auto_direction": auto_direction,
+            "confidence": round(float(confidence), 4),
             "event_time": event_time or _tashkent_now_iso(),
         }
         if student_code:
             payload["student_code"] = student_code
         if rfid_card_id:
             payload["rfid_card_id"] = rfid_card_id
+        if snapshot_base64:
+            payload["snapshot_base64"] = snapshot_base64
 
         try:
             resp = requests.post(
