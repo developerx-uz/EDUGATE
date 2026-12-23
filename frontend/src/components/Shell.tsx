@@ -102,7 +102,7 @@ export function Shell({
             { key: 'teachers', label: 'O‘qituvchilar', icon: UserIcon },
             { key: 'live_camera', label: 'Jonli Kamera', icon: Camera },
             { key: 'notifications', label: 'Bildirishnoma & Chatlar', icon: Bell },
-            { key: 'settings', label: 'Tizim Sozlamalari', icon: Settings },
+            { key: 'settings', label: 'Sozlamalar & Taqvim', icon: Settings },
           ]
         : portal === 'teacher'
           ? [
@@ -114,7 +114,7 @@ export function Shell({
               { key: 'schools', label: 'Maktablar & Login', icon: School },
               { key: 'devices', label: 'Kameralar & Token', icon: Camera },
               { key: 'notifications', label: 'Audit & Xabarlar', icon: Bell },
-              { key: 'settings', label: 'Tizim & Sozlamalar', icon: Settings },
+              { key: 'settings', label: 'Xavfsizlik & Tizim', icon: Settings },
             ]
 
   const currentTitle =

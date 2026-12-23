@@ -22,6 +22,7 @@ class UserCreate(UserBase):
 class UserOut(UserBase):
     id: str
     is_active: bool
+    two_factor_enabled: bool = False
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

@@ -9,6 +9,7 @@ from app.models.teacher import Teacher
 from app.models.setting import SystemSetting
 from app.models.class_schedule import ClassSchedule
 from app.models.holiday import Holiday
+from app.models.session import UserSession
 from app.models.audit import AuditLog
 from app.models.lead import LeadOrder
 from app.models.absence import AbsenceRequest
@@ -31,6 +32,7 @@ __all__ = [
     "SystemSetting",
     "ClassSchedule",
     "Holiday",
+    "UserSession",
     "AuditLog",
     "LeadOrder",
     "AbsenceRequest",

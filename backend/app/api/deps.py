@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.config import settings
 from app.models.device import Device
+from app.models.session import UserSession
 from app.models.user import User, UserRole
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_STR}/auth/login", auto_error=False)
@@ -68,10 +69,19 @@ async def get_current_user(
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         username: Optional[str] = payload.get("sub")
+        jti: Optional[str] = payload.get("jti")
         if username is None:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token noto'g'ri.")
     except JWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token yaroqsiz yoki muddati o'tgan.")
+
+    if jti:
+        sess = (await db.execute(select(UserSession).filter(UserSession.id == jti))).scalar_one_or_none()
+        if not sess or sess.is_revoked:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Sessiya bekor qilingan. Iltimos, qayta kiring.",
+            )
 
     result = await db.execute(select(User).filter(User.username == username, User.is_active == True))
     user = result.scalar_one_or_none()

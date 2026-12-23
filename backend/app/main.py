@@ -32,6 +32,7 @@ async def _run_auto_migrations(conn):
         ("users", "role", "VARCHAR(50) DEFAULT 'SUPERADMIN'"),
         ("users", "school_id", "VARCHAR(36)"),
         ("users", "teacher_id", "VARCHAR(36)"),
+        ("users", "two_factor_enabled", "BOOLEAN DEFAULT 0"),
     ]
 
     for table, col, col_def in migrations:

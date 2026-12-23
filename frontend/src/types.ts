@@ -12,6 +12,15 @@ export interface User {
   teacher_id?: string | null
   assigned_class?: string | null
   is_superadmin?: boolean
+  two_factor_enabled?: boolean
+}
+
+export interface UserSessionItem {
+  id: string
+  ip_address: string
+  user_agent: string
+  created_at: string
+  is_current: boolean
 }
 
 export interface DashboardStats {
