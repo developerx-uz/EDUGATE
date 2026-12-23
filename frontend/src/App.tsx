@@ -184,6 +184,7 @@ export function App() {
   const [devices, setDevices] = useState<Device[]>([])
   const [summary, setSummary] = useState<DailyAttendanceSummary | null>(null)
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
+  const [announcementCount, setAnnouncementCount] = useState(0)
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
   const [health, setHealth] = useState<SystemHealth | null>(null)
 
@@ -210,7 +211,7 @@ export function App() {
     setRefreshing(true)
     try {
       const today = new Date().toISOString().slice(0, 10)
-      const [st, wk, sc, stu, tch, dev, sum, notif, aud, hlth] = await Promise.all([
+      const [st, wk, sc, stu, tch, dev, sum, notif, ann, aud, hlth] = await Promise.all([
         api.getStats().catch(() => null),
         api.getWeeklyStats().catch(() => []),
         api.getSchools().catch(() => []),
@@ -219,6 +220,7 @@ export function App() {
         api.getDevices().catch(() => []),
         api.getDailySummary({ date: today }).catch(() => null),
         api.getNotifications().catch(() => []),
+        api.getAnnouncements().catch(() => []),
         api.getAuditLogs().catch(() => []),
         api.getHealth().catch(() => null),
       ])
@@ -230,6 +232,7 @@ export function App() {
       if (Array.isArray(dev)) setDevices(dev)
       if (sum) setSummary(sum)
       if (Array.isArray(notif)) setNotifications(notif)
+      if (Array.isArray(ann)) setAnnouncementCount(ann.length)
       if (Array.isArray(aud)) setAuditLogs(aud)
       if (hlth) setHealth(hlth)
     } finally {
@@ -341,6 +344,7 @@ export function App() {
       refreshing={refreshing}
       theme={theme}
       onToggleTheme={toggleTheme}
+      notifCount={announcementCount}
     >
       {activeTab === 'dashboard' && (
         <DashboardView
@@ -356,7 +360,11 @@ export function App() {
         />
       )}
       {activeTab === 'attendance' && (
-        <AttendanceView schools={schools} isSchoolAdmin={isSchoolAdmin} />
+        <AttendanceView
+          schools={schools}
+          students={students}
+          isSchoolAdmin={isSchoolAdmin}
+        />
       )}
       {activeTab === 'schools' && portal !== 'school' && (
         selectedSchool ? (
@@ -414,6 +422,7 @@ export function App() {
           schools={schools}
           canSend={portal === 'admin' || portal === 'edu'}
           showAudit={portal === 'admin'}
+          onAnnouncementsLoaded={setAnnouncementCount}
         />
       )}
       {activeTab === 'support' && portal !== 'teacher' && (

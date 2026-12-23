@@ -43,6 +43,7 @@ interface ShellProps {
   refreshing: boolean
   theme: 'dark' | 'light'
   onToggleTheme: () => void
+  notifCount?: number
   children: ReactNode
 }
 
@@ -63,6 +64,7 @@ export function Shell({
   refreshing,
   theme,
   onToggleTheme,
+  notifCount = 0,
   children,
 }: ShellProps) {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
@@ -209,7 +211,16 @@ export function Shell({
                 }}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                {!collapsed && <span className="truncate">{label}</span>}
+                {!collapsed && (
+                  <>
+                    <span className="truncate flex-1">{label}</span>
+                    {key === 'notifications' && notifCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-rose-500 text-white leading-none shrink-0">
+                        {notifCount}
+                      </span>
+                    )}
+                  </>
+                )}
               </button>
             )
           })}
