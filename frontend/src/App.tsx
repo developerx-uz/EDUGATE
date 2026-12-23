@@ -361,9 +361,10 @@ export function App() {
       )}
       {activeTab === 'attendance' && (
         <AttendanceView
+          portal={portal}
           schools={schools}
           students={students}
-          isSchoolAdmin={isSchoolAdmin}
+          assignedClass={user.assigned_class}
         />
       )}
       {activeTab === 'schools' && portal !== 'school' && (

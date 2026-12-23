@@ -17,21 +17,22 @@ import {
   Download,
   LogOut,
   MapPin,
-  Search,
   Users,
   UserX,
 } from 'lucide-react'
 import { api } from '../lib/api'
-import type { AttendanceLog, DailyAttendanceSummary, School, Student } from '../types'
-import { StatusBadge } from '../components/StatusBadge'
+import type { DailyAttendanceSummary, PortalMode, School, Student } from '../types'
 
 interface AttendanceViewProps {
+  portal: PortalMode
   schools: School[]
   students: Student[]
-  isSchoolAdmin: boolean
+  assignedClass?: string | null
 }
 
-function inferGradeAndAge(className: string): { grade: number; group: 'small' | 'mid' | 'senior'; estAge: number } | null {
+function inferGradeAndAge(
+  className: string,
+): { grade: number; group: 'small' | 'mid' | 'senior'; estAge: number } | null {
   const m = (className || '').trim().match(/^(\d{1,2})/)
   if (!m) return null
   const grade = Number.parseInt(m[1], 10)
@@ -52,40 +53,36 @@ function inferGender(st: Student): 'M' | 'F' {
   return 'M'
 }
 
-export function AttendanceView({ schools, students, isSchoolAdmin }: AttendanceViewProps) {
-  const [mode, setMode] = useState<'daily' | 'logs'>('daily')
+export function AttendanceView({
+  portal,
+  schools,
+  students,
+  assignedClass,
+}: AttendanceViewProps) {
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
-  const [schoolId, setSchoolId] = useState('')
-  const [status, setStatus] = useState('')
-  const [search, setSearch] = useState('')
   const [summary, setSummary] = useState<DailyAttendanceSummary | null>(null)
-  const [logs, setLogs] = useState<AttendanceLog[]>([])
-  const [loading, setLoading] = useState(false)
 
-  async function loadData() {
-    setLoading(true)
-    try {
-      const [sumRes, logRes] = await Promise.all([
-        api.getDailySummary({ date, school_id: schoolId, status }),
-        api.getTodayLogs({ date, school_id: schoolId }),
-      ])
-      setSummary(sumRes)
-      setLogs(logRes)
-    } catch {
-      // handled gracefully via empty state
-    } finally {
-      setLoading(false)
-    }
-  }
+  const isGlobal = portal === 'admin' || portal === 'edu'
+  const isTeacher = portal === 'teacher'
 
   useEffect(() => {
-    loadData()
-  }, [date, schoolId, status])
+    api
+      .getDailySummary({
+        date,
+        class_name: isTeacher && assignedClass ? assignedClass : undefined,
+      })
+      .then(setSummary)
+      .catch(() => {})
+  }, [date, isTeacher, assignedClass])
 
-  const scopedStudents = useMemo(
-    () => (schoolId ? students.filter((s) => s.school_id === schoolId) : students),
-    [students, schoolId],
-  )
+  const scopedStudents = useMemo(() => {
+    if (isTeacher && assignedClass) {
+      return students.filter(
+        (s) => s.class_name.trim().toLowerCase() === assignedClass.trim().toLowerCase(),
+      )
+    }
+    return students
+  }, [students, isTeacher, assignedClass])
 
   const demographics = useMemo(() => {
     let boys = 0
@@ -139,128 +136,33 @@ export function AttendanceView({ schools, students, isSchoolAdmin }: AttendanceV
       .slice(0, 6)
   }, [schools])
 
-  const q = search.trim().toLowerCase()
-  const filteredRows = (summary?.rows || []).filter(
-    (r) =>
-      !q ||
-      r.student_name.toLowerCase().includes(q) ||
-      r.student_code.toLowerCase().includes(q) ||
-      r.class_name.toLowerCase().includes(q),
-  )
-  const filteredLogs = logs.filter(
-    (l) =>
-      !q ||
-      l.student_name.toLowerCase().includes(q) ||
-      (l.class_name || '').toLowerCase().includes(q) ||
-      (l.device_name || '').toLowerCase().includes(q),
-  )
-
   const rate = summary?.attendance_rate ?? 0
   const hasGenderData = demographics.boys + demographics.girls > 0
   const hasAgeData = demographics.ageData.some((d) => d.soni > 0)
+  const scopeLabel = isTeacher
+    ? `${assignedClass || 'Sinf'} statistikasi`
+    : isGlobal
+      ? 'Barcha maktablar bo‘yicha statistika'
+      : 'Maktabingiz statistikasi'
 
   return (
     <div className="space-y-5">
-      {/* Header Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div
-          className="inline-flex p-1 rounded-xl border w-fit"
-          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-        >
-          <button
-            onClick={() => setMode('daily')}
-            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
-            style={{
-              background: mode === 'daily' ? 'var(--accent)' : 'transparent',
-              color: mode === 'daily' ? '#fff' : 'var(--text-secondary)',
-            }}
-          >
-            Kunlik 1+1 xulosa
-          </button>
-          <button
-            onClick={() => setMode('logs')}
-            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition"
-            style={{
-              background: mode === 'logs' ? 'var(--accent)' : 'transparent',
-              color: mode === 'logs' ? '#fff' : 'var(--text-secondary)',
-            }}
-          >
-            Jonli signallar
-          </button>
-        </div>
-
-        <button onClick={() => api.downloadCsv()} className="btn-secondary !w-fit">
-          <Download className="w-4 h-4" />
-          CSV eksport
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div className="surface-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div>
-          <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
-            Sana
-          </label>
+      {/* Minimal Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+          {scopeLabel}
+        </span>
+        <div className="flex items-center gap-2.5">
           <input
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="input-field"
+            className="input-field !w-40 !py-1.5 !text-xs"
           />
-        </div>
-        {!isSchoolAdmin && (
-          <div>
-            <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
-              Maktab
-            </label>
-            <select
-              value={schoolId}
-              onChange={(e) => setSchoolId(e.target.value)}
-              className="input-field"
-            >
-              <option value="">Barcha maktablar</option>
-              {schools.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div>
-          <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
-            Holat
-          </label>
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="input-field"
-          >
-            <option value="">Hammasi</option>
-            <option value="ON_TIME">O‘z vaqtida</option>
-            <option value="LATE">Kechikdi</option>
-            <option value="ABSENT">Kelmadi</option>
-            <option value="EXITED">Chiqib ketgan</option>
-            <option value="EARLY_LEAVE">Erta chiqdi</option>
-          </select>
-        </div>
-        <div>
-          <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
-            Qidirish
-          </label>
-          <div className="relative">
-            <Search
-              className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2"
-              style={{ color: 'var(--text-muted)' }}
-            />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ism, kod yoki sinf..."
-              className="input-field !pl-8"
-            />
-          </div>
+          <button onClick={() => api.downloadCsv()} className="btn-secondary !py-1.5 !text-xs">
+            <Download className="w-3.5 h-3.5" />
+            CSV eksport
+          </button>
         </div>
       </div>
 
@@ -300,22 +202,20 @@ export function AttendanceView({ schools, students, isSchoolAdmin }: AttendanceV
         ))}
       </div>
 
-      {/* Modern Analytics Diagrams Row: Gender + Age Groups + Regions/Rate */}
+      {/* Analytics Diagrams Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* 1. Gender Donut */}
         <div className="surface-card p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                Jinsi bo‘yicha taqsimot
-              </h3>
-              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                O‘g‘il va qiz o‘quvchilar nisbati
-              </p>
-            </div>
+          <div>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+              Jinsi bo‘yicha taqsimot
+            </h3>
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              O‘g‘il va qiz o‘quvchilar nisbati
+            </p>
           </div>
 
-          <div className="h-44">
+          <div className="h-48">
             {hasGenderData ? (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
@@ -323,8 +223,8 @@ export function AttendanceView({ schools, students, isSchoolAdmin }: AttendanceV
                     data={demographics.genderData}
                     dataKey="value"
                     nameKey="name"
-                    innerRadius={44}
-                    outerRadius={68}
+                    innerRadius={48}
+                    outerRadius={72}
                     paddingAngle={4}
                   >
                     {demographics.genderData.map((entry) => (
@@ -390,7 +290,7 @@ export function AttendanceView({ schools, students, isSchoolAdmin }: AttendanceV
             </span>
           </div>
 
-          <div className="h-44">
+          <div className="h-48">
             {hasAgeData ? (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={demographics.ageData}>
@@ -434,22 +334,26 @@ export function AttendanceView({ schools, students, isSchoolAdmin }: AttendanceV
           </div>
         </div>
 
-        {/* 3. Regions Distribution (or Attendance Progress on /school) */}
+        {/* 3. Regions (Global) or Attendance Progress (School / Teacher) */}
         <div className="surface-card p-5 space-y-3">
           <div className="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-sky-500 shrink-0" />
             <div>
               <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                {isSchoolAdmin ? 'Davomat ko‘rsatkichi' : 'Hududlar kesimida'}
+                {isGlobal ? 'Hududlar kesimida' : 'Davomat ko‘rsatkichi'}
               </h3>
               <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                {isSchoolAdmin ? 'Tanlangan sana bo‘yicha bajarilish' : 'Viloyat / hudud bo‘yicha o‘quvchilar'}
+                {isGlobal
+                  ? 'Viloyat / hudud bo‘yicha o‘quvchilar'
+                  : isTeacher
+                    ? `${assignedClass || 'Sinf'} bo‘yicha kunlik bajarilish`
+                    : 'Maktab bo‘yicha kunlik bajarilish'}
               </p>
             </div>
           </div>
 
-          {!isSchoolAdmin && regionData.length > 0 ? (
-            <div className="h-44">
+          {isGlobal && regionData.length > 0 ? (
+            <div className="h-48">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={regionData} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(113,113,122,0.15)" horizontal={false} />
@@ -469,8 +373,11 @@ export function AttendanceView({ schools, students, isSchoolAdmin }: AttendanceV
               </ResponsiveContainer>
             </div>
           ) : (
-            <div className="h-44 flex flex-col items-center justify-center gap-3">
-              <div className="text-4xl font-bold font-mono" style={{ color: rate >= 90 ? '#10b981' : rate >= 75 ? '#f59e0b' : '#f43f5e' }}>
+            <div className="h-48 flex flex-col items-center justify-center gap-3">
+              <div
+                className="text-4xl font-bold font-mono"
+                style={{ color: rate >= 90 ? '#10b981' : rate >= 75 ? '#f59e0b' : '#f43f5e' }}
+              >
                 {rate}%
               </div>
               <div className="w-full h-2.5 rounded-full overflow-hidden" style={{ background: 'var(--bg-elevated)' }}>
@@ -483,7 +390,11 @@ export function AttendanceView({ schools, students, isSchoolAdmin }: AttendanceV
                 />
               </div>
               <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                {rate >= 90 ? 'Yuqori (Yashil daraja)' : rate >= 75 ? 'O‘rtacha (Sariq daraja)' : 'E’tibor talab etiladi (Qizil daraja)'}
+                {rate >= 90
+                  ? 'Yuqori (Yashil daraja)'
+                  : rate >= 75
+                    ? 'O‘rtacha (Sariq daraja)'
+                    : 'E’tibor talab etiladi (Qizil daraja)'}
               </div>
             </div>
           )}
@@ -494,122 +405,6 @@ export function AttendanceView({ schools, students, isSchoolAdmin }: AttendanceV
               {rate}%
             </span>
           </div>
-        </div>
-      </div>
-
-      {/* Table */}
-      <div className="surface-card overflow-hidden">
-        <div className="overflow-x-auto">
-          {mode === 'daily' ? (
-            <table className="w-full text-left text-xs">
-              <thead style={{ background: 'var(--bg-elevated)', color: 'var(--text-muted)' }}>
-                <tr>
-                  <th className="px-5 py-3 font-medium">O‘quvchi</th>
-                  <th className="px-5 py-3 font-medium">Sinf</th>
-                  <th className="px-5 py-3 font-medium">Kirish</th>
-                  <th className="px-5 py-3 font-medium">Chiqish</th>
-                  <th className="px-5 py-3 font-medium">Holat</th>
-                  <th className="px-5 py-3 font-medium text-right">Face ID</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredRows.map((row) => (
-                  <tr
-                    key={row.student_id}
-                    className="border-t"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <td className="px-5 py-3">
-                      <div className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                        {row.student_name}
-                      </div>
-                      <div className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                        {row.student_code}
-                      </div>
-                    </td>
-                    <td className="px-5 py-3" style={{ color: 'var(--text-secondary)' }}>
-                      {row.class_name}
-                    </td>
-                    <td className="px-5 py-3 font-mono text-emerald-500">
-                      {row.entry_time ? row.entry_time.slice(11, 19) : '—'}
-                    </td>
-                    <td className="px-5 py-3 font-mono text-sky-500">
-                      {row.exit_time ? row.exit_time.slice(11, 19) : '—'}
-                    </td>
-                    <td className="px-5 py-3">
-                      <StatusBadge status={row.entry_status} />
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      {row.has_face_encoding ? (
-                        <span className="text-emerald-500 font-medium">Ulangan</span>
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)' }}>Yo‘q</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {!loading && filteredRows.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-10 text-center" style={{ color: 'var(--text-muted)' }}>
-                      Ma’lumot topilmadi
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          ) : (
-            <table className="w-full text-left text-xs">
-              <thead style={{ background: 'var(--bg-elevated)', color: 'var(--text-muted)' }}>
-                <tr>
-                  <th className="px-5 py-3 font-medium">O‘quvchi</th>
-                  <th className="px-5 py-3 font-medium">Sinf</th>
-                  <th className="px-5 py-3 font-medium">Qurilma</th>
-                  <th className="px-5 py-3 font-medium">Hodisa</th>
-                  <th className="px-5 py-3 font-medium">Holat</th>
-                  <th className="px-5 py-3 font-medium">Vaqt</th>
-                  <th className="px-5 py-3 font-medium text-right">Aniqlik</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredLogs.map((log) => (
-                  <tr
-                    key={log.id}
-                    className="border-t"
-                    style={{ borderColor: 'var(--border-subtle)' }}
-                  >
-                    <td className="px-5 py-3 font-medium" style={{ color: 'var(--text-primary)' }}>
-                      {log.student_name}
-                    </td>
-                    <td className="px-5 py-3" style={{ color: 'var(--text-secondary)' }}>
-                      {log.class_name}
-                    </td>
-                    <td className="px-5 py-3" style={{ color: 'var(--text-secondary)' }}>
-                      {log.device_name || 'Darvoza'}
-                    </td>
-                    <td className="px-5 py-3">
-                      <StatusBadge status={log.event_type} />
-                    </td>
-                    <td className="px-5 py-3">
-                      <StatusBadge status={log.status} />
-                    </td>
-                    <td className="px-5 py-3 font-mono" style={{ color: 'var(--text-secondary)' }}>
-                      {log.event_time.slice(11, 19)}
-                    </td>
-                    <td className="px-5 py-3 text-right font-mono" style={{ color: 'var(--accent)' }}>
-                      {Math.round((log.confidence || 0) * 100)}%
-                    </td>
-                  </tr>
-                ))}
-                {!loading && filteredLogs.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="px-5 py-10 text-center" style={{ color: 'var(--text-muted)' }}>
-                      Signallar topilmadi
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          )}
         </div>
       </div>
     </div>
