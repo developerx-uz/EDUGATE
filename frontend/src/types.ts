@@ -1,4 +1,5 @@
 export type UserRole = 'SUPERADMIN' | 'MINISTRY_VIEWER' | 'SCHOOL_ADMIN'
+export type PortalMode = 'admin' | 'edu' | 'school'
 
 export interface User {
   id: string
@@ -159,4 +160,39 @@ export interface AuditLogItem {
   target_type?: string
   details?: string
   created_at: string
+}
+
+export interface Teacher {
+  id: string
+  school_id: string
+  school_name?: string | null
+  first_name: string
+  last_name: string
+  full_name?: string
+  phone_number?: string | null
+  subject?: string | null
+  class_name?: string | null
+  is_active: boolean
+  created_at?: string
+}
+
+export interface SchoolAccount {
+  has_account: boolean
+  school_id: string
+  user_id?: string
+  username?: string
+  full_name?: string | null
+  is_active?: boolean
+}
+
+export interface SystemHealth {
+  status: string
+  version?: string
+  database?: {
+    connected: boolean
+    engine?: string
+  }
+  redis?: {
+    connected: boolean
+  }
 }

@@ -1,14 +1,80 @@
 import { useState, type FormEvent } from 'react'
-import { Eye, EyeOff, Lock, Moon, ShieldCheck, Sun, User as UserIcon } from 'lucide-react'
+import { Eye, EyeOff, Landmark, Lock, Moon, School, ShieldCheck, Sun, User as UserIcon } from 'lucide-react'
 import { api } from '../lib/api'
+import type { PortalMode, UserRole } from '../types'
 
 interface LoginViewProps {
+  portal: PortalMode
   onSuccess: () => void
   theme: 'dark' | 'light'
   onToggleTheme: () => void
 }
 
-export function LoginView({ onSuccess, theme, onToggleTheme }: LoginViewProps) {
+const PORTAL_META: Record<
+  PortalMode,
+  {
+    badge: string
+    title: string
+    subtitle: string
+    placeholder: string
+    accent: string
+    allowedRole: UserRole
+    wrongRoleMsg: string
+    Icon: typeof ShieldCheck
+    bullets: { label: string; value: string }[]
+  }
+> = {
+  admin: {
+    badge: 'EDUGATE /admin',
+    title: 'Developer & Superadmin portali',
+    subtitle: 'Tizimni to‘liq boshqarish, maktablar, kameralar va global sozlamalar.',
+    placeholder: 'admin',
+    accent: '#6366f1',
+    allowedRole: 'SUPERADMIN',
+    wrongRoleMsg: 'Ushbu sahifa faqat Superadmin / Developerlar uchun.',
+    Icon: ShieldCheck,
+    bullets: [
+      { label: 'Maktablar', value: 'To‘liq' },
+      { label: 'Kameralar', value: 'Token' },
+      { label: 'Audit', value: 'Loglar' },
+    ],
+  },
+  edu: {
+    badge: 'EDUGATE /edu',
+    title: 'Xalq Ta’limi Vazirligi monitoringi',
+    subtitle: 'Respublika va hududlar kesimida faqat ko‘rish (Read-Only) tahliliy portali.',
+    placeholder: 'xalq_talimi',
+    accent: '#0ea5e9',
+    allowedRole: 'MINISTRY_VIEWER',
+    wrongRoleMsg: 'Ushbu sahifa faqat Xalq Ta’limi Vazirligi hisobi uchun.',
+    Icon: Landmark,
+    bullets: [
+      { label: 'Rejim', value: 'Read-Only' },
+      { label: 'Tahlil', value: 'Real-vaqt' },
+      { label: 'Eksport', value: 'CSV' },
+    ],
+  },
+  school: {
+    badge: 'EDUGATE /school',
+    title: 'Maktab kabineti',
+    subtitle: 'Faqat o‘z maktabingiz o‘quvchilari, darvoza davomati va dars vaqtlarini boshqaring.',
+    placeholder: 'maktab_logini',
+    accent: '#10b981',
+    allowedRole: 'SCHOOL_ADMIN',
+    wrongRoleMsg: 'Ushbu sahifa faqat Maktab ma’muri hisobi uchun.',
+    Icon: School,
+    bullets: [
+      { label: 'Kirish/Chiqish', value: '1+1 / kun' },
+      { label: 'Dars vaqti', value: 'Shaxsiy' },
+      { label: 'Ma’lumot', value: 'Izolyatsiya' },
+    ],
+  },
+}
+
+export function LoginView({ portal, onSuccess, theme, onToggleTheme }: LoginViewProps) {
+  const meta = PORTAL_META[portal]
+  const Icon = meta.Icon
+
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPwd, setShowPwd] = useState(false)
@@ -21,6 +87,12 @@ export function LoginView({ onSuccess, theme, onToggleTheme }: LoginViewProps) {
     setLoading(true)
     try {
       await api.login(username.trim(), password)
+      const me = await api.getMe()
+      if (me.role !== meta.allowedRole) {
+        api.setToken('')
+        setError(meta.wrongRoleMsg)
+        return
+      }
       onSuccess()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kirishda xatolik yuz berdi')
@@ -42,38 +114,39 @@ export function LoginView({ onSuccess, theme, onToggleTheme }: LoginViewProps) {
         <div
           className="absolute -top-32 -left-32 w-96 h-96 rounded-full pointer-events-none"
           style={{
-            background: 'radial-gradient(circle, rgba(99,102,241,0.18) 0%, transparent 70%)',
+            background: `radial-gradient(circle, ${meta.accent}30 0%, transparent 70%)`,
           }}
         />
         <div className="relative flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25">
-            <ShieldCheck className="w-5 h-5" />
+          <div
+            className="w-10 h-10 rounded-xl text-white flex items-center justify-center shadow-lg"
+            style={{ background: meta.accent }}
+          >
+            <Icon className="w-5 h-5" />
           </div>
           <div>
             <div className="font-bold text-base tracking-tight" style={{ color: 'var(--text-primary)' }}>
               EDUGATE
             </div>
-            <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Xalq Ta&apos;limi Vazirligi Platformasi
+            <div className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+              {meta.badge}
             </div>
           </div>
         </div>
 
         <div className="relative max-w-md space-y-6">
-          <h1 className="text-3xl font-bold tracking-tight leading-tight" style={{ color: 'var(--text-primary)' }}>
-            Maktab davomati va darvoza xavfsizligi uchun yagona boshqaruv markazi
+          <h1
+            className="text-3xl font-bold tracking-tight leading-tight"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            {meta.title}
           </h1>
           <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            Har bir o&apos;quvchining kirish va chiqish vaqtini real kamera yoki Face ID terminali orqali
-            avtomatik qayd eting. Vazirlik, tuman va maktab kesimida aniq hisobotlar.
+            {meta.subtitle}
           </p>
 
           <div className="grid grid-cols-3 gap-3 pt-2">
-            {[
-              { label: 'Kirish/Chiqish', value: '1+1 / kun' },
-              { label: 'Offline bufer', value: 'SQLite' },
-              { label: 'Xavfsizlik', value: 'RBAC' },
-            ].map((item) => (
+            {meta.bullets.map((item) => (
               <div key={item.label} className="surface-elevated p-3">
                 <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
                   {item.value}
@@ -87,7 +160,7 @@ export function LoginView({ onSuccess, theme, onToggleTheme }: LoginViewProps) {
         </div>
 
         <div className="relative text-xs" style={{ color: 'var(--text-muted)' }}>
-          © {new Date().getFullYear()} EDUGATE • Himoyalangan ichki boshqaruv tizimi
+          © {new Date().getFullYear()} EDUGATE • Himoyalangan alohida kirish portali
         </div>
       </div>
 
@@ -95,13 +168,21 @@ export function LoginView({ onSuccess, theme, onToggleTheme }: LoginViewProps) {
       <div className="flex flex-col justify-between p-6 sm:p-10">
         <div className="flex items-center justify-between">
           <div className="flex lg:hidden items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5" />
+            <div
+              className="w-9 h-9 rounded-xl text-white flex items-center justify-center"
+              style={{ background: meta.accent }}
+            >
+              <Icon className="w-5 h-5" />
             </div>
-            <span className="font-bold text-sm">EDUGATE</span>
+            <div>
+              <div className="font-bold text-sm leading-none">EDUGATE</div>
+              <div className="text-[10px] font-mono mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                /{portal}
+              </div>
+            </div>
           </div>
           <div className="ml-auto">
-            <button onClick={onToggleTheme} className="btn-secondary !px-2.5 !py-2" title="Mavzuni almashtirish">
+            <button onClick={onToggleTheme} className="btn-secondary !px-2.5 !py-2" title="Mavzu">
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
           </div>
@@ -109,11 +190,21 @@ export function LoginView({ onSuccess, theme, onToggleTheme }: LoginViewProps) {
 
         <div className="w-full max-w-sm mx-auto">
           <div className="mb-7">
+            <div
+              className="inline-flex text-[11px] font-mono font-semibold px-2.5 py-1 rounded-full mb-3 border"
+              style={{
+                color: meta.accent,
+                background: `${meta.accent}18`,
+                borderColor: `${meta.accent}40`,
+              }}
+            >
+              {meta.badge}
+            </div>
             <h2 className="text-2xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
               Tizimga kirish
             </h2>
             <p className="text-sm mt-1.5" style={{ color: 'var(--text-secondary)' }}>
-              Superadmin, Vazirlik yoki Maktab hisobingiz bilan kiring.
+              {meta.title}
             </p>
           </div>
 
@@ -132,7 +223,7 @@ export function LoginView({ onSuccess, theme, onToggleTheme }: LoginViewProps) {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="admin yoki xalq_talimi"
+                  placeholder={meta.placeholder}
                   className="input-field !pl-9"
                   autoComplete="username"
                 />
@@ -174,14 +265,19 @@ export function LoginView({ onSuccess, theme, onToggleTheme }: LoginViewProps) {
               </div>
             )}
 
-            <button type="submit" disabled={loading} className="btn-primary w-full !py-2.5 mt-1">
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn-primary w-full !py-2.5 mt-1"
+              style={{ background: meta.accent }}
+            >
               {loading ? 'Tekshirilmoqda...' : 'Kirish'}
             </button>
           </form>
         </div>
 
         <div className="text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-          FastAPI + React + OpenCV YuNet/SFace
+          Alohida kirish manzili: <span className="font-mono">/{portal}</span>
         </div>
       </div>
     </div>

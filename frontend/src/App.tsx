@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Landmark, Moon, School as SchoolIcon, ShieldCheck, Sun } from 'lucide-react'
 import { api } from './lib/api'
 import type {
   AuditLogItem,
@@ -6,6 +7,7 @@ import type {
   DashboardStats,
   Device,
   NotificationItem,
+  PortalMode,
   School,
   Student,
   User,
@@ -20,12 +22,138 @@ import { StudentsView } from './views/StudentsView'
 import { DevicesView } from './views/DevicesView'
 import { NotificationsView } from './views/NotificationsView'
 import { SettingsView } from './views/SettingsView'
+import { ProfileView } from './views/ProfileView'
+
+function detectPortal(pathname: string): PortalMode | null {
+  const p = pathname.toLowerCase()
+  if (p.startsWith('/admin')) return 'admin'
+  if (p.startsWith('/edu') || p.startsWith('/monitoring') || p.startsWith('/mmtv')) return 'edu'
+  if (p.startsWith('/school') || p.startsWith('/maktab') || p.startsWith('/journal')) return 'school'
+  return null
+}
+
+function expectedRole(portal: PortalMode): User['role'] {
+  if (portal === 'admin') return 'SUPERADMIN'
+  if (portal === 'edu') return 'MINISTRY_VIEWER'
+  return 'SCHOOL_ADMIN'
+}
+
+function PortalGateway({
+  theme,
+  onToggleTheme,
+  onSelect,
+}: {
+  theme: 'dark' | 'light'
+  onToggleTheme: () => void
+  onSelect: (p: PortalMode) => void
+}) {
+  const portals: {
+    key: PortalMode
+    path: string
+    title: string
+    desc: string
+    accent: string
+    Icon: typeof ShieldCheck
+  }[] = [
+    {
+      key: 'admin',
+      path: '/admin',
+      title: 'Developer / Superadmin',
+      desc: 'Tizimni to‘liq boshqarish, maktablar, kameralar va barcha sozlamalar.',
+      accent: '#6366f1',
+      Icon: ShieldCheck,
+    },
+    {
+      key: 'edu',
+      path: '/edu',
+      title: 'Xalq Ta’limi Vazirligi',
+      desc: 'Barcha maktablar bo‘yicha faqat ko‘rish (Read-Only) monitoring portali.',
+      accent: '#0ea5e9',
+      Icon: Landmark,
+    },
+    {
+      key: 'school',
+      path: '/school',
+      title: 'Maktab kabineti',
+      desc: 'Faqat o‘z maktabingiz o‘quvchilari, davomat va dars vaqtlari.',
+      accent: '#10b981',
+      Icon: SchoolIcon,
+    },
+  ]
+
+  return (
+    <div
+      className="min-h-screen flex flex-col justify-between p-6 sm:p-10"
+      style={{ background: 'var(--bg-app)' }}
+    >
+      <div className="flex items-center justify-between max-w-4xl w-full mx-auto">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <span className="font-bold text-base tracking-tight" style={{ color: 'var(--text-primary)' }}>
+            EDUGATE
+          </span>
+        </div>
+        <button onClick={onToggleTheme} className="btn-secondary !px-2.5 !py-2" title="Mavzu">
+          {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+        </button>
+      </div>
+
+      <div className="max-w-4xl w-full mx-auto my-auto py-12 space-y-8">
+        <div className="text-center space-y-2">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+            Kirish portalini tanlang
+          </h1>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+            Har bir bo‘lim alohida xavfsiz manzil va alohida kirish oynasiga ega.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {portals.map(({ key, path, title, desc, accent, Icon }) => (
+            <button
+              key={key}
+              onClick={() => onSelect(key)}
+              className="surface-card surface-card-hover p-6 text-left flex flex-col gap-4 cursor-pointer"
+            >
+              <div
+                className="w-11 h-11 rounded-xl flex items-center justify-center"
+                style={{ background: `${accent}1c`, color: accent }}
+              >
+                <Icon className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  {title}
+                </div>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                  {desc}
+                </p>
+              </div>
+              <div className="mt-auto text-xs font-mono font-semibold" style={{ color: accent }}>
+                {path} →
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+        EDUGATE • Alohida portal arxitekturasi
+      </div>
+    </div>
+  )
+}
 
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     const saved = localStorage.getItem('edugate_ui_theme')
     return saved === 'light' ? 'light' : 'dark'
   })
+  const [portal, setPortal] = useState<PortalMode | null>(() =>
+    detectPortal(window.location.pathname),
+  )
   const [user, setUser] = useState<User | null>(null)
   const [checkingAuth, setCheckingAuth] = useState(true)
   const [activeTab, setActiveTab] = useState<TabKey>('dashboard')
@@ -46,6 +174,18 @@ export function App() {
     else root.classList.remove('dark')
     localStorage.setItem('edugate_ui_theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    const onPop = () => setPortal(detectPortal(window.location.pathname))
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  function navigatePortal(next: PortalMode) {
+    window.history.pushState({}, '', `/${next}`)
+    setPortal(next)
+    setActiveTab('dashboard')
+  }
 
   const loadAll = useCallback(async () => {
     setRefreshing(true)
@@ -75,22 +215,31 @@ export function App() {
   }, [])
 
   const bootstrap = useCallback(async () => {
+    if (!portal) {
+      setCheckingAuth(false)
+      return
+    }
     if (!api.getToken()) {
       setUser(null)
       setCheckingAuth(false)
       return
     }
+    setCheckingAuth(true)
     try {
       const me = await api.getMe()
-      setUser(me)
-      await loadAll()
+      if (me.role !== expectedRole(portal)) {
+        setUser(null)
+      } else {
+        setUser(me)
+        await loadAll()
+      }
     } catch {
       api.setToken('')
       setUser(null)
     } finally {
       setCheckingAuth(false)
     }
-  }, [loadAll])
+  }, [loadAll, portal])
 
   useEffect(() => {
     bootstrap()
@@ -106,6 +255,12 @@ export function App() {
     setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
   }
 
+  if (!portal) {
+    return (
+      <PortalGateway theme={theme} onToggleTheme={toggleTheme} onSelect={navigatePortal} />
+    )
+  }
+
   if (checkingAuth) {
     return (
       <div
@@ -118,7 +273,14 @@ export function App() {
   }
 
   if (!user) {
-    return <LoginView onSuccess={bootstrap} theme={theme} onToggleTheme={toggleTheme} />
+    return (
+      <LoginView
+        portal={portal}
+        onSuccess={bootstrap}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+    )
   }
 
   const canEdit = user.role !== 'MINISTRY_VIEWER'
@@ -128,6 +290,7 @@ export function App() {
   return (
     <Shell
       user={user}
+      portal={portal}
       activeTab={activeTab}
       onTabChange={setActiveTab}
       onLogout={handleLogout}
@@ -148,7 +311,7 @@ export function App() {
       {activeTab === 'attendance' && (
         <AttendanceView schools={schools} isSchoolAdmin={isSchoolAdmin} />
       )}
-      {activeTab === 'schools' && (
+      {activeTab === 'schools' && portal !== 'school' && (
         <SchoolsView
           schools={schools}
           canEdit={canEdit}
@@ -177,7 +340,17 @@ export function App() {
       {activeTab === 'notifications' && (
         <NotificationsView notifications={notifications} auditLogs={auditLogs} />
       )}
-      {activeTab === 'settings' && <SettingsView canEdit={canEdit} />}
+      {activeTab === 'settings' && (
+        <SettingsView
+          canEdit={canEdit}
+          isSuperadmin={isSuperadmin}
+          schools={schools}
+          userSchoolName={user.school_name}
+        />
+      )}
+      {activeTab === 'profile' && (
+        <ProfileView user={user} onUserUpdated={setUser} />
+      )}
     </Shell>
   )
 }

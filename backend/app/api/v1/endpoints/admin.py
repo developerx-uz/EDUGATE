@@ -1122,10 +1122,15 @@ async def get_audit_logs(
 
 @router.get("/settings", response_model=SystemSettingsOut, summary="Tizim sozlamalarini olish")
 async def get_system_settings(
+    school_id: Optional[str] = Query(None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    sc_id = current_user.school_id if get_role_str(current_user) == UserRole.SCHOOL_ADMIN.value else None
+    role_str = get_role_str(current_user)
+    if role_str == UserRole.SCHOOL_ADMIN.value:
+        sc_id = current_user.school_id
+    else:
+        sc_id = school_id or None
     eff = await get_effective_settings(db, sc_id)
     return SystemSettingsOut(
         school_start_time=eff.school_start_time,
@@ -1145,11 +1150,15 @@ async def get_system_settings(
 async def update_system_settings(
     request: Request,
     payload: SystemSettingsUpdate,
+    school_id: Optional[str] = Query(None),
     current_user: User = Depends(require_not_read_only),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     role_str = get_role_str(current_user)
-    sc_id = current_user.school_id if role_str == UserRole.SCHOOL_ADMIN.value else None
+    if role_str == UserRole.SCHOOL_ADMIN.value:
+        sc_id = current_user.school_id
+    else:
+        sc_id = school_id or None
 
     if sc_id:
         row = (await db.execute(select(SystemSetting).filter(SystemSetting.school_id == sc_id))).scalar_one_or_none()
