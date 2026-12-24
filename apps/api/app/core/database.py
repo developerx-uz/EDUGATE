@@ -8,14 +8,22 @@ class Base(DeclarativeBase):
     pass
 
 
-# SQLite uchun maxsus connect args kerak bo'ladi
-connect_args = {"check_same_thread": False} if settings.USE_SQLITE else {}
+# SQLite va Supabase/PostgreSQL (Session yoki Transaction pooler) uchun mos ulanish sozlamalari
+db_url = settings.async_database_url
+connect_args: dict = {}
+if settings.is_sqlite:
+    connect_args["check_same_thread"] = False
+elif "supabase.com" in db_url or "supabase.co" in db_url:
+    connect_args["ssl"] = "require"
+    if ":6543" in db_url:
+        connect_args["statement_cache_size"] = 0
 
 engine = create_async_engine(
-    settings.async_database_url,
+    db_url,
     echo=settings.DEBUG,
     future=True,
-    connect_args=connect_args
+    pool_pre_ping=True,
+    connect_args=connect_args,
 )
 
 AsyncSessionLocal = async_sessionmaker(
