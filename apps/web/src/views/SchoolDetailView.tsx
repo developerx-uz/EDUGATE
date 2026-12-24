@@ -164,6 +164,61 @@ export function SchoolDetailView({
     student_code: '',
     gender: 'M',
   })
+  const [studentPhotoBase64, setStudentPhotoBase64] = useState<string>('')
+  const [addCamOpen, setAddCamOpen] = useState(false)
+  const [addCamError, setAddCamError] = useState('')
+  const addVideoRef = useRef<HTMLVideoElement | null>(null)
+  const addStreamRef = useRef<MediaStream | null>(null)
+
+  function stopAddCamera() {
+    if (addStreamRef.current) {
+      addStreamRef.current.getTracks().forEach((tr) => tr.stop())
+      addStreamRef.current = null
+    }
+    setAddCamOpen(false)
+  }
+
+  async function startAddCamera() {
+    setAddCamError('')
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
+      addStreamRef.current = stream
+      setAddCamOpen(true)
+      setTimeout(() => {
+        if (addVideoRef.current) {
+          addVideoRef.current.srcObject = stream
+          void addVideoRef.current.play()
+        }
+      }, 50)
+    } catch {
+      setAddCamError('Kameraga ruxsat berilmadi yoki kamera topilmadi.')
+    }
+  }
+
+  function captureFromAddCamera() {
+    const video = addVideoRef.current
+    if (!video || !video.videoWidth) return
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    setStudentPhotoBase64(canvas.toDataURL('image/jpeg', 0.9))
+    stopAddCamera()
+  }
+
+  useEffect(() => {
+    if (subPage !== 'add_student') {
+      stopAddCamera()
+    }
+    return () => {
+      if (addStreamRef.current) {
+        addStreamRef.current.getTracks().forEach((tr) => tr.stop())
+        addStreamRef.current = null
+      }
+    }
+  }, [subPage])
 
   // Assign homeroom teacher state
   const [teacherMode, setTeacherMode] = useState<'select' | 'create'>('select')
@@ -432,15 +487,35 @@ export function SchoolDetailView({
     setStudentSaving(true)
     setStudentError('')
     try {
+      const autoCode = `ST-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`
       const created = await api.createStudent({
         first_name: studentForm.first_name.trim(),
         last_name: studentForm.last_name.trim(),
-        student_code: studentForm.student_code.trim(),
+        student_code: autoCode,
         class_name: selectedClass,
         gender: studentForm.gender,
       })
-      setStudents((prev) => [created, ...prev])
+      let finalStudent = created
+      if (studentPhotoBase64) {
+        try {
+          const uploaded = await api.uploadStudentPhotoBase64(created.id, studentPhotoBase64)
+          finalStudent = {
+            ...created,
+            photo_path: uploaded.photo_path,
+            has_face_encoding: uploaded.has_face_encoding,
+          }
+        } catch (photoErr) {
+          setStudentError(
+            photoErr instanceof Error
+              ? `O‘quvchi qo‘shildi, lekin rasm yuklanmadi: ${photoErr.message}`
+              : 'O‘quvchi qo‘shildi, lekin rasm yuklanmadi.',
+          )
+        }
+      }
+      stopAddCamera()
+      setStudents((prev) => [finalStudent, ...prev])
       setStudentForm({ first_name: '', last_name: '', student_code: '', gender: 'M' })
+      setStudentPhotoBase64('')
       setSubPage('none')
     } catch (err) {
       setStudentError(err instanceof Error ? err.message : 'O‘quvchi qo‘shishda xatolik')
@@ -1108,88 +1183,202 @@ export function SchoolDetailView({
   if (subPage === 'add_student' && selectedClass) {
     return (
       <div
-        className="fixed inset-0 z-40 overflow-y-auto flex items-center justify-center p-6 view-animate"
+        className="fixed inset-0 z-50 overflow-y-auto p-6 view-animate"
         style={{ background: 'var(--bg-app)' }}
       >
-        <div className="w-full max-w-lg space-y-5">
-          <button onClick={() => setSubPage('none')} className="btn-secondary !w-fit">
-            <ArrowLeft className="w-4 h-4" />
-            {selectedClass} sinfiga qaytish
-          </button>
-
-          <form onSubmit={handleAddStudentInClass} className="surface-card p-7 space-y-5 shadow-2xl">
-          <div>
-            <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
-              Yangi o‘quvchi — {selectedClass}
-            </h2>
-            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-              O‘quvchi avtomatik shu sinfga biriktiriladi.
-            </p>
+        <div className="max-w-4xl mx-auto space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                stopAddCamera()
+                setSubPage('none')
+              }}
+              className="btn-secondary !w-fit"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              {selectedClass} sinfiga qaytish
+            </button>
+            <div className="text-right">
+              <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
+                Yangi o‘quvchi qo‘shish — {selectedClass}
+              </h2>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                Ma’lumotlarni to‘ldiring va rasmni fayldan yoki kameradan oling
+              </p>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Ism
-              </label>
-              <input
-                className="input-field"
-                required
-                autoFocus
-                value={studentForm.first_name}
-                onChange={(e) => setStudentForm({ ...studentForm, first_name: e.target.value })}
-              />
+          <form onSubmit={handleAddStudentInClass} className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Left: Student Info */}
+            <div className="surface-card p-6 space-y-4 lg:col-span-6">
+              <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Shaxsiy ma’lumotlar
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    Ism *
+                  </label>
+                  <input
+                    className="input-field"
+                    required
+                    autoFocus
+                    value={studentForm.first_name}
+                    onChange={(e) => setStudentForm({ ...studentForm, first_name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    Familiya *
+                  </label>
+                  <input
+                    className="input-field"
+                    required
+                    value={studentForm.last_name}
+                    onChange={(e) => setStudentForm({ ...studentForm, last_name: e.target.value })}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                    Jinsi
+                  </label>
+                  <select
+                    className="input-field"
+                    value={studentForm.gender}
+                    onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value })}
+                  >
+                    <option value="M">O‘g‘il bola</option>
+                    <option value="F">Qiz bola</option>
+                  </select>
+                </div>
+              </div>
+
+              {studentError && <div className="text-xs text-rose-500">{studentError}</div>}
+
+              <div className="flex items-center gap-2.5 pt-2">
+                <button type="submit" disabled={studentSaving} className="btn-primary !w-fit">
+                  <UserPlus className="w-4 h-4" />
+                  {studentSaving ? 'Qo‘shilmoqda...' : 'O‘quvchini saqlash'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopAddCamera()
+                    setSubPage('none')
+                  }}
+                  className="btn-secondary !w-fit"
+                >
+                  Bekor qilish
+                </button>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Familiya
-              </label>
-              <input
-                className="input-field"
-                required
-                value={studentForm.last_name}
-                onChange={(e) => setStudentForm({ ...studentForm, last_name: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                O‘quvchi kodi
-              </label>
-              <input
-                className="input-field"
-                placeholder="S-001"
-                required
-                value={studentForm.student_code}
-                onChange={(e) => setStudentForm({ ...studentForm, student_code: e.target.value })}
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Jinsi
-              </label>
-              <select
-                className="input-field"
-                value={studentForm.gender}
-                onChange={(e) => setStudentForm({ ...studentForm, gender: e.target.value })}
+
+            {/* Right: Photo from File OR Live Camera */}
+            <div className="surface-card p-6 space-y-4 lg:col-span-6">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  O‘quvchi rasmi (Face ID)
+                </h3>
+                <div className="flex items-center gap-1.5">
+                  <label className="btn-secondary !w-fit !py-1.5 !px-3 text-xs cursor-pointer inline-flex">
+                    <Upload className="w-3.5 h-3.5" />
+                    Fayldan
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (!file) return
+                        if (file.size > 5 * 1024 * 1024) {
+                          setStudentError('Rasm hajmi 5 MB dan oshmasligi kerak.')
+                          return
+                        }
+                        stopAddCamera()
+                        setStudentError('')
+                        const reader = new FileReader()
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setStudentPhotoBase64(reader.result)
+                          }
+                        }
+                        reader.readAsDataURL(file)
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (addCamOpen) stopAddCamera()
+                      else void startAddCamera()
+                    }}
+                    className={addCamOpen ? 'btn-primary !w-fit !py-1.5 !px-3 text-xs' : 'btn-secondary !w-fit !py-1.5 !px-3 text-xs'}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    {addCamOpen ? 'Kamerani yopish' : 'Kameradan'}
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className="rounded-2xl border border-dashed overflow-hidden flex items-center justify-center min-h-[260px] relative"
+                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
               >
-                <option value="M">O‘g‘il bola</option>
-                <option value="F">Qiz bola</option>
-              </select>
+                {addCamOpen ? (
+                  <video
+                    ref={addVideoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className="w-full h-[260px] object-cover"
+                  />
+                ) : studentPhotoBase64 ? (
+                  <img
+                    src={studentPhotoBase64}
+                    alt="O‘quvchi rasmi"
+                    className="w-full h-[260px] object-contain"
+                  />
+                ) : (
+                  <div className="text-center space-y-2 p-6" style={{ color: 'var(--text-muted)' }}>
+                    <Camera className="w-10 h-10 mx-auto opacity-40" />
+                    <p className="text-xs font-medium">Rasm tanlanmagan</p>
+                    <p className="text-[11px] opacity-75">
+                      “Fayldan” yoki “Kameradan” tugmasini bosing (max 5 MB)
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {addCamError && <div className="text-xs text-rose-400">{addCamError}</div>}
+
+              <div className="flex items-center justify-between gap-2">
+                {addCamOpen ? (
+                  <button
+                    type="button"
+                    onClick={captureFromAddCamera}
+                    className="btn-primary !w-fit"
+                  >
+                    <Camera className="w-4 h-4" />
+                    Suratga olish
+                  </button>
+                ) : studentPhotoBase64 ? (
+                  <button
+                    type="button"
+                    onClick={() => setStudentPhotoBase64('')}
+                    className="btn-secondary !w-fit text-xs text-rose-400"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Rasmni olib tashlash
+                  </button>
+                ) : (
+                  <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                    Ixtiyoriy — rasm keyinroq ham qo‘shilishi mumkin
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-
-          {studentError && <div className="text-xs text-rose-500">{studentError}</div>}
-
-          <div className="flex items-center gap-2.5 pt-1">
-            <button type="submit" disabled={studentSaving} className="btn-primary">
-              <UserPlus className="w-4 h-4" />
-              {studentSaving ? 'Qo‘shilmoqda...' : 'Qo‘shish'}
-            </button>
-            <button type="button" onClick={() => setSubPage('none')} className="btn-secondary">
-              Bekor qilish
-            </button>
-          </div>
-        </form>
+          </form>
         </div>
       </div>
     )

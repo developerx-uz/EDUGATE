@@ -124,6 +124,7 @@ export function Shell({
               { key: 'dashboard', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
               { key: 'schools', label: 'Maktablar & Login', icon: School },
               { key: 'admins', label: 'Boshqaruvchilar', icon: ShieldCheck },
+              { key: 'devices', label: 'Kameralar', icon: Camera },
               { key: 'stats', label: 'Statistika', icon: BarChart3 },
               { key: 'notifications', label: 'Audit & Xabarlar', icon: Bell },
               { key: 'support', label: 'Murojaatlar', icon: LifeBuoy },

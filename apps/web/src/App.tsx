@@ -23,7 +23,7 @@ import { SchoolsView } from './views/SchoolsView'
 import { SchoolDetailView } from './views/SchoolDetailView'
 import { StudentsView } from './views/StudentsView'
 import { TeachersView } from './views/TeachersView'
-import { DevicesView } from './views/DevicesView'
+import { CameraMonitorView } from './views/CameraMonitorView'
 import { AdminsView } from './views/AdminsView'
 import { StatsView } from './views/StatsView'
 import { LiveCameraView } from './views/LiveCameraView'
@@ -411,13 +411,7 @@ export function App() {
         <StatsView stats={stats} weekly={weekly} schools={schools} />
       )}
       {activeTab === 'devices' && portal === 'admin' && (
-        <DevicesView
-          devices={devices}
-          schools={schools}
-          canEdit={canEdit}
-          isSchoolAdmin={isSchoolAdmin}
-          onReload={loadAll}
-        />
+        <CameraMonitorView devices={devices} onReload={loadAll} />
       )}
       {activeTab === 'live_camera' && portal === 'school' && (
         <LiveCameraView devices={devices} />
