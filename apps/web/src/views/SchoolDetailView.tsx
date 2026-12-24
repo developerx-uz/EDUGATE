@@ -28,6 +28,7 @@ import type {
   Teacher,
 } from '../types'
 import { StatusBadge } from '../components/StatusBadge'
+import { SchoolCamerasPanel } from '../components/SchoolCamerasPanel'
 
 function parseClassKey(raw: string): { num: number; section: string; clean: string } {
   const clean = (raw || '').trim()
@@ -86,6 +87,7 @@ type SubPage =
   | 'transfer_student'
   | 'import_csv'
   | 'capture_face'
+  | 'cameras'
 
 export function SchoolDetailView({
   school,
@@ -651,6 +653,17 @@ export function SchoolDetailView({
     } finally {
       setTeacherSaving(false)
     }
+  }
+
+  // ===== STANDALONE FULLSCREEN: SCHOOL CAMERAS =====
+  if (subPage === 'cameras') {
+    return (
+      <SchoolCamerasPanel
+        school={school}
+        onBack={() => setSubPage('none')}
+        canEdit
+      />
+    )
   }
 
   // ===== STANDALONE FULLSCREEN: ADD NEW CLASS =====
@@ -1609,6 +1622,14 @@ export function SchoolDetailView({
               <List className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          <button
+            onClick={() => setSubPage('cameras')}
+            className="btn-secondary !w-fit shrink-0"
+          >
+            <Camera className="w-4 h-4" />
+            Kameralar
+          </button>
 
           {canEditClassSettings && (
             <>

@@ -1,3 +1,5 @@
+import secrets
+import string
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
@@ -7,9 +9,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_current_user, require_not_read_only, require_school_admin
+from app.api.deps import get_current_user, require_not_read_only, require_school_admin, require_superadmin
 from app.core.config import get_local_now, settings
 from app.core.database import get_db
+from app.core.security import get_password_hash
 from app.models.absence import AbsenceRequest
 from app.models.attendance import AttendanceLog, AttendanceStatus
 from app.models.audit import AuditLog
@@ -17,6 +20,8 @@ from app.models.class_schedule import ClassSchedule
 from app.models.device import Device
 from app.models.holiday import Holiday
 from app.models.lead import LeadOrder
+from app.models.school import School
+from app.models.session import UserSession
 from app.models.setting import SystemSetting
 from app.models.student import Student
 from app.models.user import User, UserRole
@@ -25,6 +30,175 @@ from app.services.audit_service import get_role_str, record_audit
 from app.services.settings_service import get_effective_settings
 
 router = APIRouter()
+
+
+def _generate_strong_password(length: int = 14) -> str:
+    alphabet = string.ascii_letters + string.digits + "!@#$%&*-_"
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+class AdminUserCreate(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    full_name: str = Field(..., min_length=2, max_length=120)
+    email: Optional[str] = None
+    role: str = Field(..., pattern="^(SUPERADMIN|MINISTRY_VIEWER|SCHOOL_ADMIN|TEACHER)$")
+    school_id: Optional[str] = None
+
+
+class AdminUserUpdate(BaseModel):
+    full_name: Optional[str] = Field(None, min_length=2, max_length=120)
+    role: Optional[str] = Field(None, pattern="^(SUPERADMIN|MINISTRY_VIEWER|SCHOOL_ADMIN|TEACHER)$")
+    is_active: Optional[bool] = None
+
+
+@router.get("/users", summary="Barcha boshqaruvchilar va foydalanuvchilar ro'yxati (Faqat Superadmin)")
+async def list_admin_users(
+    current_user: User = Depends(require_superadmin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    schools = (await db.execute(select(School))).scalars().all()
+    school_map = {s.id: s.name for s in schools}
+    rows = (await db.execute(select(User).order_by(User.created_at.desc()))).scalars().all()
+    return [
+        {
+            "id": u.id,
+            "username": u.username,
+            "full_name": u.full_name,
+            "email": u.email,
+            "role": u.role.value if hasattr(u.role, "value") else str(u.role),
+            "school_id": u.school_id,
+            "school_name": school_map.get(u.school_id) if u.school_id else None,
+            "is_active": u.is_active,
+            "is_superadmin": u.is_superadmin,
+            "created_at": u.created_at.isoformat() if u.created_at else "",
+        }
+        for u in rows
+    ]
+
+
+@router.post("/users", summary="Yangi boshqaruvchi yaratish (avtomatik kuchli parol bilan)")
+async def create_admin_user(
+    request: Request,
+    payload: AdminUserCreate,
+    current_user: User = Depends(require_superadmin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    username = payload.username.strip().lower()
+    existing = (await db.execute(select(User).filter(User.username == username))).scalar_one_or_none()
+    if existing:
+        raise HTTPException(status_code=400, detail=f"'{username}' logini allaqachon band.")
+
+    role_enum = UserRole(payload.role)
+    if role_enum == UserRole.SCHOOL_ADMIN and not payload.school_id:
+        raise HTTPException(status_code=400, detail="Maktab ma'muri uchun maktab tanlanishi shart.")
+
+    generated_password = _generate_strong_password()
+    user = User(
+        username=username,
+        full_name=payload.full_name.strip(),
+        email=(payload.email or f"{username}@edugate.uz").strip().lower(),
+        hashed_password=get_password_hash(generated_password),
+        role=role_enum,
+        school_id=payload.school_id or None,
+        is_superadmin=(role_enum == UserRole.SUPERADMIN),
+        is_active=True,
+    )
+    db.add(user)
+    await db.flush()
+    await record_audit(
+        db,
+        user=current_user,
+        action="USER_CREATE",
+        target_type="USER",
+        target_id=user.id,
+        details=f"Yangi boshqaruvchi yaratildi: @{username} ({role_enum.value})",
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(user)
+    return {
+        "id": user.id,
+        "username": user.username,
+        "full_name": user.full_name,
+        "role": role_enum.value,
+        "generated_password": generated_password,
+    }
+
+
+@router.put("/users/{user_id}", summary="Boshqaruvchi ma'lumotlarini tahrirlash (Faqat Superadmin)")
+async def update_admin_user(
+    user_id: str,
+    request: Request,
+    payload: AdminUserUpdate,
+    current_user: User = Depends(require_superadmin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    user = (await db.execute(select(User).filter(User.id == user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="Foydalanuvchi topilmadi")
+
+    if payload.full_name is not None:
+        user.full_name = payload.full_name.strip()
+    if payload.role is not None:
+        role_enum = UserRole(payload.role)
+        user.role = role_enum
+        user.is_superadmin = role_enum == UserRole.SUPERADMIN
+    if payload.is_active is not None:
+        if user.id == current_user.id and not payload.is_active:
+            raise HTTPException(status_code=400, detail="O'zingizning hisobingizni o'chira olmaysiz.")
+        user.is_active = payload.is_active
+
+    await record_audit(
+        db,
+        user=current_user,
+        action="USER_UPDATE",
+        target_type="USER",
+        target_id=user.id,
+        details=f"Boshqaruvchi yangilandi: @{user.username} (active={user.is_active})",
+        request=request,
+    )
+    await db.commit()
+    return {"status": "ok", "id": user.id}
+
+
+@router.post("/users/{user_id}/reset-password", summary="Boshqaruvchi parolini serverda avtomatik yangilash")
+async def reset_admin_user_password(
+    user_id: str,
+    request: Request,
+    current_user: User = Depends(require_superadmin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    user = (await db.execute(select(User).filter(User.id == user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=404, detail="Foydalanuvchi topilmadi")
+
+    generated_password = _generate_strong_password()
+    user.hashed_password = get_password_hash(generated_password)
+
+    # Eski sessiyalarni bekor qilamiz
+    sessions = (
+        await db.execute(
+            select(UserSession).filter(UserSession.user_id == user.id, UserSession.is_revoked == False)
+        )
+    ).scalars().all()
+    for sess in sessions:
+        sess.is_revoked = True
+
+    await record_audit(
+        db,
+        user=current_user,
+        action="USER_PASSWORD_RESET",
+        target_type="USER",
+        target_id=user.id,
+        details=f"@{user.username} paroli avtomatik yangilandi ({len(sessions)} ta sessiya bekor qilindi)",
+        request=request,
+    )
+    await db.commit()
+    return {
+        "status": "ok",
+        "username": user.username,
+        "generated_password": generated_password,
+    }
 
 
 @router.get("/notifications", summary="Jonli Tizim Bildirishnomalari")

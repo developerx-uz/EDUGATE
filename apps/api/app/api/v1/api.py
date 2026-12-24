@@ -10,6 +10,7 @@ from app.api.v1.endpoints import (
     parents,
     orders,
     communications,
+    chat,
 )
 
 api_router = APIRouter()
@@ -24,3 +25,4 @@ api_router.include_router(schools.router, prefix="/schools", tags=["Schools (Mak
 api_router.include_router(parents.router, prefix="/parents", tags=["Parents (Ota-onalar & Telegram)"])
 api_router.include_router(orders.router, prefix="/orders", tags=["Orders & Leads (Arizalar)"])
 api_router.include_router(communications.router, prefix="/comm", tags=["Communications (Bildirishnoma & Support)"])
+api_router.include_router(chat.router, prefix="/chat", tags=["Chat (Ichki suhbat)"])

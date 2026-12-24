@@ -14,6 +14,7 @@ from app.models.message import Announcement, SupportTicket
 from app.models.audit import AuditLog
 from app.models.lead import LeadOrder
 from app.models.absence import AbsenceRequest
+from app.models.chat import ChatMessage
 
 __all__ = [
     "Base",
@@ -39,4 +40,5 @@ __all__ = [
     "AuditLog",
     "LeadOrder",
     "AbsenceRequest",
+    "ChatMessage",
 ]
