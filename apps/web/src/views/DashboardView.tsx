@@ -11,15 +11,16 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   Camera,
   CheckCircle2,
-  Database,
   GraduationCap,
   School as SchoolIcon,
   Server,
   ShieldCheck,
   UserCheck,
   UserX,
+  Users,
 } from 'lucide-react'
 import type {
   AuditLogItem,
@@ -43,7 +44,16 @@ interface DashboardViewProps {
   health: SystemHealth | null
   summary: DailyAttendanceSummary | null
   onNavigate: (
-    tab: 'attendance' | 'schools' | 'classes' | 'devices' | 'live_camera' | 'notifications' | 'settings',
+    tab:
+      | 'attendance'
+      | 'schools'
+      | 'classes'
+      | 'devices'
+      | 'admins'
+      | 'stats'
+      | 'live_camera'
+      | 'notifications'
+      | 'settings',
   ) => void
 }
 
@@ -58,54 +68,118 @@ export function DashboardView({
   summary,
   onNavigate,
 }: DashboardViewProps) {
-  // 1. DEVELOPER / SUPERADMIN (/admin) — Technical & Infrastructure Dashboard
+  // 1. DEVELOPER / SUPERADMIN (/admin) — Executive Control Center
   if (portal === 'admin') {
     const onlineDevices = devices.filter((d) => d.is_online).length
     const offlineDevices = devices.length - onlineDevices
+    const totalStudents = schools.reduce((acc, s) => acc + (s.students_count ?? 0), 0)
+    const apiOk = health?.status === 'online'
+    const dbOk = Boolean(health?.database?.connected)
+
+    const ACTION_LABELS: Record<string, { label: string; color: string; bg: string }> = {
+      LOGIN: { label: 'Kirish', color: '#38bdf8', bg: 'rgba(56,189,248,0.12)' },
+      SCHOOL_CREATE: { label: 'Maktab yaratildi', color: '#10b981', bg: 'rgba(16,185,129,0.12)' },
+      SCHOOL_UPDATE: { label: 'Maktab yangilandi', color: '#6366f1', bg: 'rgba(99,102,241,0.12)' },
+      SCHOOL_DELETE: { label: 'Maktab o‘chirildi', color: '#f43f5e', bg: 'rgba(244,63,94,0.12)' },
+      USER_CREATE: { label: 'Boshqaruvchi qo‘shildi', color: '#10b981', bg: 'rgba(16,185,129,0.12)' },
+      USER_UPDATE: { label: 'Profil tahrirlandi', color: '#6366f1', bg: 'rgba(99,102,241,0.12)' },
+      USER_PASSWORD_RESET: { label: 'Parol yangilandi', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' },
+      DEVICE_CREATE: { label: 'Kamera qo‘shildi', color: '#0ea5e9', bg: 'rgba(14,165,233,0.12)' },
+      DEVICE_DELETE: { label: 'Kamera o‘chirildi', color: '#f43f5e', bg: 'rgba(244,63,94,0.12)' },
+    }
 
     return (
-      <div className="space-y-6">
-        {/* Infrastructure Health Strip */}
+      <div className="space-y-5 view-animate">
+        {/* Hero Status Banner + Quick Actions */}
+        <div
+          className="surface-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative overflow-hidden"
+          style={{
+            background:
+              'linear-gradient(135deg, rgba(99,102,241,0.16) 0%, rgba(16,185,129,0.06) 55%, var(--bg-surface) 100%)',
+          }}
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-medium">
+              <span
+                className={`w-2 h-2 rounded-full ${apiOk && dbOk ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}
+              />
+              <span style={{ color: apiOk && dbOk ? '#10b981' : '#f59e0b' }}>
+                {apiOk && dbOk ? 'Barcha tizimlar barqaror ishlamoqda' : 'Tizim holati tekshirilmoqda'}
+              </span>
+              <span className="font-mono opacity-60">· v{health?.version || '1.1.0'}</span>
+            </div>
+            <h2 className="text-lg font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+              EDUGATE Markaziy Boshqaruv Markazi
+            </h2>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              API: {apiOk ? 'Onlayn' : 'Oflayn'} · Baza: {dbOk ? (health?.database?.engine || 'Ulangan') : 'Uzilgan'} · Maktablar: {schools.length} ta · Kameralar: {onlineDevices}/{devices.length} onlayn
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button onClick={() => onNavigate('schools')} className="btn-primary !w-fit !py-2 !px-3.5 text-xs">
+              <SchoolIcon className="w-3.5 h-3.5" />
+              Maktablar
+            </button>
+            <button onClick={() => onNavigate('admins')} className="btn-secondary !w-fit !py-2 !px-3.5 text-xs">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Boshqaruvchilar
+            </button>
+            <button onClick={() => onNavigate('stats')} className="btn-secondary !w-fit !py-2 !px-3.5 text-xs">
+              <BarChart3 className="w-3.5 h-3.5" />
+              Statistika
+            </button>
+          </div>
+        </div>
+
+        {/* 4 Clean KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {[
             {
-              label: 'Backend API',
-              val: health?.status === 'online' ? 'Onlayn' : 'Tekshirilmoqda',
-              sub: `Versiya v${health?.version || '1.1.0'}`,
-              icon: Server,
-              color: '#10b981',
+              label: 'Ulangan maktablar',
+              val: String(schools.length),
+              sub: 'Har maktab — alohida login',
+              icon: SchoolIcon,
+              color: '#6366f1',
             },
             {
-              label: 'Ma’lumotlar bazasi',
-              val: health?.database?.connected ? 'Ulangan' : 'Uzilgan',
-              sub: health?.database?.engine || 'SQLAlchemy',
-              icon: Database,
-              color: '#6366f1',
+              label: 'Jami o‘quvchilar',
+              val: String(totalStudents),
+              sub: 'Barcha maktablar bo‘yicha',
+              icon: Users,
+              color: '#10b981',
             },
             {
               label: 'Kamera & Qurilmalar',
               val: `${onlineDevices} / ${devices.length}`,
-              sub: `${offlineDevices} ta oflayn`,
+              sub: offlineDevices > 0 ? `${offlineDevices} ta oflayn` : devices.length === 0 ? 'Maktab ichidan qo‘shiladi' : 'Hammasi onlayn',
               icon: Camera,
               color: '#0ea5e9',
             },
             {
-              label: 'Ulangan maktablar',
-              val: String(schools.length),
-              sub: '1 maktab = 1 login',
-              icon: ShieldCheck,
+              label: 'Infratuzilma',
+              val: apiOk && dbOk ? '100%' : '—',
+              sub: `API ${apiOk ? '✓' : '×'} · DB ${dbOk ? '✓' : '×'}`,
+              icon: Server,
               color: '#8b5cf6',
             },
           ].map((c) => {
             const Icon = c.icon
             return (
-              <div key={c.label} className="surface-card p-5 flex items-start justify-between gap-3">
+              <div
+                key={c.label}
+                className="surface-card p-5 relative overflow-hidden flex items-start justify-between gap-3"
+              >
+                <div
+                  className="absolute inset-x-0 top-0 h-[2px]"
+                  style={{ background: `linear-gradient(90deg, ${c.color}, transparent)` }}
+                />
                 <div>
-                  <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-[11px] font-medium" style={{ color: 'var(--text-muted)' }}>
                     {c.label}
                   </div>
                   <div
-                    className="text-2xl font-bold font-mono mt-2"
+                    className="text-2xl font-bold font-mono mt-1.5"
                     style={{ color: 'var(--text-primary)' }}
                   >
                     {c.val}
@@ -125,83 +199,115 @@ export function DashboardView({
           })}
         </div>
 
-        {/* Two-column DevOps panel: Devices Health + Audit Stream */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="surface-card overflow-hidden">
+        {/* Main 2-column grid: Schools overview + Readable Audit Stream */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="surface-card overflow-hidden lg:col-span-5 flex flex-col">
             <div
-              className="px-5 py-4 border-b flex items-center justify-between"
+              className="px-5 py-3.5 border-b flex items-center justify-between"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-emerald-500" />
+                <SchoolIcon className="w-4 h-4 text-indigo-400" />
                 <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                  Qurilmalar holati
+                  Maktablar ro‘yxati
                 </h2>
               </div>
               <button
-                onClick={() => onNavigate('devices')}
-                className="text-xs font-medium cursor-pointer flex items-center gap-1"
-                style={{ color: 'var(--accent)' }}
-              >
-                Boshqarish <ArrowRight className="w-3 h-3" />
-              </button>
-            </div>
-            <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-              {devices.slice(0, 6).map((d) => (
-                <div key={d.id} className="px-5 py-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
-                      {d.name}
-                    </div>
-                    <div className="text-[10px] font-mono truncate" style={{ color: 'var(--text-muted)' }}>
-                      {d.school_name || 'Maktab'} · {d.ip_address || d.device_type}
-                    </div>
-                  </div>
-                  <StatusBadge status={d.is_online ? 'ONLINE' : 'OFFLINE'} />
-                </div>
-              ))}
-              {devices.length === 0 && (
-                <div className="px-5 py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Kameralar ulanmagan
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="surface-card overflow-hidden">
-            <div
-              className="px-5 py-4 border-b flex items-center justify-between"
-              style={{ borderColor: 'var(--border-subtle)' }}
-            >
-              <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-                So‘nggi tizim harakatlari (Audit)
-              </h2>
-              <button
-                onClick={() => onNavigate('notifications')}
+                onClick={() => onNavigate('schools')}
                 className="text-xs font-medium cursor-pointer flex items-center gap-1"
                 style={{ color: 'var(--accent)' }}
               >
                 Barchasi <ArrowRight className="w-3 h-3" />
               </button>
             </div>
-            <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-              {auditLogs.slice(0, 6).map((a) => (
-                <div key={a.id} className="px-5 py-3 flex items-start justify-between gap-3">
+            <div className="divide-y flex-1" style={{ borderColor: 'var(--border-subtle)' }}>
+              {schools.slice(0, 6).map((sc) => (
+                <button
+                  key={sc.id}
+                  onClick={() => onNavigate('schools')}
+                  className="w-full text-left px-5 py-3 flex items-center justify-between gap-3 hover:bg-white/5 transition-colors cursor-pointer"
+                >
                   <div className="min-w-0">
-                    <div className="text-xs font-mono font-semibold" style={{ color: 'var(--accent)' }}>
-                      {a.action}
+                    <div className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                      {sc.name}
                     </div>
-                    <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                      {a.details || '—'}
+                    <div className="text-[11px] font-mono truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                      {sc.code} · {sc.address || 'Manzil kiritilmagan'}
                     </div>
                   </div>
-                  <span className="text-[10px] font-mono shrink-0" style={{ color: 'var(--text-muted)' }}>
-                    {a.created_at.slice(11, 19)}
-                  </span>
-                </div>
+                  <div className="text-right shrink-0 text-[11px] font-mono" style={{ color: 'var(--text-secondary)' }}>
+                    <div>{sc.students_count ?? 0} o‘quvchi</div>
+                    <div style={{ color: 'var(--text-muted)' }}>
+                      {sc.online_devices_count ?? 0}/{sc.devices_count ?? 0} cam
+                    </div>
+                  </div>
+                </button>
               ))}
+              {schools.length === 0 && (
+                <div className="px-5 py-10 text-center space-y-2">
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Hozircha maktab qo‘shilmagan
+                  </p>
+                  <button onClick={() => onNavigate('schools')} className="btn-primary !w-fit mx-auto text-xs">
+                    Maktab qo‘shish
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="surface-card overflow-hidden lg:col-span-7 flex flex-col">
+            <div
+              className="px-5 py-3.5 border-b flex items-center justify-between"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-emerald-400" />
+                <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  So‘nggi tizim harakatlari
+                </h2>
+              </div>
+              <button
+                onClick={() => onNavigate('notifications')}
+                className="text-xs font-medium cursor-pointer flex items-center gap-1"
+                style={{ color: 'var(--accent)' }}
+              >
+                Audit jurnali <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+            <div className="divide-y flex-1" style={{ borderColor: 'var(--border-subtle)' }}>
+              {auditLogs.slice(0, 6).map((a) => {
+                const meta = ACTION_LABELS[a.action] || {
+                  label: a.action,
+                  color: '#94a3b8',
+                  bg: 'rgba(148,163,184,0.12)',
+                }
+                return (
+                  <div key={a.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                          style={{ background: meta.bg, color: meta.color }}
+                        >
+                          {meta.label}
+                        </span>
+                        <span className="text-[11px] font-mono opacity-60 truncate">
+                          @{a.username || 'system'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                        {a.details || '—'}
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-mono shrink-0" style={{ color: 'var(--text-muted)' }}>
+                      {a.created_at.slice(11, 19)}
+                    </span>
+                  </div>
+                )
+              })}
               {auditLogs.length === 0 && (
-                <div className="px-5 py-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                <div className="px-5 py-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
                   Audit yozuvlari yo‘q
                 </div>
               )}

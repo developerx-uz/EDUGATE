@@ -26,7 +26,6 @@ import { TeachersView } from './views/TeachersView'
 import { DevicesView } from './views/DevicesView'
 import { AdminsView } from './views/AdminsView'
 import { StatsView } from './views/StatsView'
-import { ChatView } from './views/ChatView'
 import { LiveCameraView } from './views/LiveCameraView'
 import { NotificationsView } from './views/NotificationsView'
 import { SupportView } from './views/SupportView'
@@ -409,9 +408,8 @@ export function App() {
       )}
       {activeTab === 'admins' && portal === 'admin' && <AdminsView />}
       {activeTab === 'stats' && (portal === 'admin' || portal === 'edu') && (
-        <StatsView stats={stats} weekly={weekly} />
+        <StatsView stats={stats} weekly={weekly} schools={schools} />
       )}
-      {activeTab === 'chat' && <ChatView currentUser={user} />}
       {activeTab === 'devices' && portal === 'admin' && (
         <DevicesView
           devices={devices}

@@ -8,7 +8,6 @@ import {
   LayoutDashboard,
   LifeBuoy,
   LogOut,
-  MessageSquare,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -31,7 +30,6 @@ export type TabKey =
   | 'devices'
   | 'admins'
   | 'stats'
-  | 'chat'
   | 'live_camera'
   | 'notifications'
   | 'support'
@@ -102,7 +100,6 @@ export function Shell({
           { key: 'dashboard', label: 'Umumiy ko‘rinish', icon: LayoutDashboard },
           { key: 'schools', label: 'Maktablar', icon: School },
           { key: 'stats', label: 'Statistika', icon: BarChart3 },
-          { key: 'chat', label: 'Chatlar', icon: MessageSquare },
           { key: 'notifications', label: 'Bildirishnomalar', icon: Bell },
           { key: 'support', label: 'Support murojaat', icon: LifeBuoy },
         ]
@@ -113,7 +110,6 @@ export function Shell({
             { key: 'classes', label: 'Maktab Sinflari', icon: School },
             { key: 'teachers', label: 'O‘qituvchilar', icon: UserIcon },
             { key: 'live_camera', label: 'Jonli Kamera', icon: Camera },
-            { key: 'chat', label: 'Chatlar', icon: MessageSquare },
             { key: 'notifications', label: 'Bildirishnomalar', icon: Bell },
             { key: 'support', label: 'Support murojaat', icon: LifeBuoy },
             { key: 'settings', label: 'Sozlamalar & Taqvim', icon: Settings },
@@ -129,7 +125,6 @@ export function Shell({
               { key: 'schools', label: 'Maktablar & Login', icon: School },
               { key: 'admins', label: 'Boshqaruvchilar', icon: ShieldCheck },
               { key: 'stats', label: 'Statistika', icon: BarChart3 },
-              { key: 'chat', label: 'Chatlar', icon: MessageSquare },
               { key: 'notifications', label: 'Audit & Xabarlar', icon: Bell },
               { key: 'support', label: 'Murojaatlar', icon: LifeBuoy },
               { key: 'settings', label: 'Xavfsizlik & Tizim', icon: Settings },

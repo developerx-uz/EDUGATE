@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { KeyRound, Plus, Trash2, X } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { KeyRound, Plus, Search, Trash2, X } from 'lucide-react'
 import { api } from '../lib/api'
 import type { School } from '../types'
 
@@ -11,19 +11,6 @@ interface SchoolsViewProps {
   onSelectSchool?: (school: School) => void
 }
 
-type Tier = 'all' | 'green' | 'yellow' | 'red'
-type Period = 'daily' | 'weekly' | 'monthly'
-
-function getTier(rate: number): { key: 'green' | 'yellow' | 'red'; label: string; color: string; bg: string } {
-  if (rate >= 90) {
-    return { key: 'green', label: 'Yuqori', color: '#10b981', bg: 'rgba(16,185,129,0.12)' }
-  }
-  if (rate >= 75) {
-    return { key: 'yellow', label: 'O‘rtacha', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' }
-  }
-  return { key: 'red', label: 'Past', color: '#f43f5e', bg: 'rgba(244,63,94,0.12)' }
-}
-
 export function SchoolsView({
   schools,
   canEdit,
@@ -31,8 +18,7 @@ export function SchoolsView({
   onReload,
   onSelectSchool,
 }: SchoolsViewProps) {
-  const [tierFilter, setTierFilter] = useState<Tier>('all')
-  const [period, setPeriod] = useState<Period>('monthly')
+  const [search, setSearch] = useState('')
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -52,28 +38,16 @@ export function SchoolsView({
   const [acctSaving, setAcctSaving] = useState(false)
   const [acctMsg, setAcctMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
-  const ranked = useMemo(() => {
-    const sorted = [...schools].sort((a, b) => (b.attendance_rate ?? 0) - (a.attendance_rate ?? 0))
-    return sorted.map((sc, idx) => ({
-      ...sc,
-      rank: idx + 1,
-      tier: getTier(sc.attendance_rate ?? 0),
-    }))
-  }, [schools])
-
-  const counts = useMemo(() => {
-    let green = 0
-    let yellow = 0
-    let red = 0
-    for (const s of ranked) {
-      if (s.tier.key === 'green') green += 1
-      else if (s.tier.key === 'yellow') yellow += 1
-      else red += 1
-    }
-    return { green, yellow, red }
-  }, [ranked])
-
-  const filtered = ranked.filter((s) => tierFilter === 'all' || s.tier.key === tierFilter)
+  const filtered = schools.filter((s) => {
+    const q = search.trim().toLowerCase()
+    if (!q) return true
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.code.toLowerCase().includes(q) ||
+      (s.address || '').toLowerCase().includes(q) ||
+      (s.admin_username || '').toLowerCase().includes(q)
+    )
+  })
 
   async function openAccountModal(sc: School) {
     setAcctSchool(sc)
@@ -136,90 +110,40 @@ export function SchoolsView({
 
   return (
     <div className="space-y-5">
-      {/* Rating Filter + Period Switch + Add School */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {[
-            { key: 'all' as const, label: `Hammasi (${ranked.length})`, dot: '#6366f1' },
-            { key: 'green' as const, label: `Yashil (${counts.green})`, dot: '#10b981' },
-            { key: 'yellow' as const, label: `Sariq (${counts.yellow})`, dot: '#f59e0b' },
-            { key: 'red' as const, label: `Qizil (${counts.red})`, dot: '#f43f5e' },
-          ].map((f) => (
-            <button
-              key={f.key}
-              onClick={() => setTierFilter(f.key)}
-              className="px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer transition inline-flex items-center gap-1.5"
-              style={{
-                background: tierFilter === f.key ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                borderColor: tierFilter === f.key ? 'var(--accent)' : 'var(--border-subtle)',
-                color: tierFilter === f.key ? 'var(--text-primary)' : 'var(--text-secondary)',
-              }}
-            >
-              <span className="w-2 h-2 rounded-full" style={{ background: f.dot }} />
-              {f.label}
-            </button>
-          ))}
+      {/* Search + Add School */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[220px] max-w-sm">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 opacity-50" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Maktab nomi, kodi yoki login..."
+            className="input-field !pl-9"
+          />
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div
-            className="inline-flex p-1 rounded-xl border"
-            style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-          >
-            {[
-              { key: 'daily' as const, label: 'Kunlik' },
-              { key: 'weekly' as const, label: 'Haftalik' },
-              { key: 'monthly' as const, label: 'Oylik' },
-            ].map((p) => (
-              <button
-                key={p.key}
-                onClick={() => setPeriod(p.key)}
-                className="px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition"
-                style={{
-                  background: period === p.key ? 'var(--accent)' : 'transparent',
-                  color: period === p.key ? '#fff' : 'var(--text-secondary)',
-                }}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-
-          {canEdit && isSuperadmin && (
-            <button onClick={() => setOpen(true)} className="btn-primary">
-              <Plus className="w-4 h-4" />
-              Maktab qo‘shish
-            </button>
-          )}
-        </div>
+        {canEdit && isSuperadmin && (
+          <button onClick={() => setOpen(true)} className="btn-primary !w-fit shrink-0">
+            <Plus className="w-4 h-4" />
+            Maktab qo‘shish
+          </button>
+        )}
       </div>
 
-      {/* Schools Grid with Color Rating Bar */}
+      {/* Neutral Schools Grid (no ratings here — ratings live in Statistika) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 view-animate">
         {filtered.map((sc) => (
           <div
             key={sc.id}
             onClick={() => onSelectSchool?.(sc)}
-            className={`surface-card surface-card-hover p-5 flex flex-col gap-4 relative overflow-hidden ${
+            className={`surface-card surface-card-hover p-5 flex flex-col gap-4 ${
               onSelectSchool ? 'cursor-pointer' : ''
             }`}
           >
-            <div
-              className="absolute left-0 top-0 bottom-0 w-1"
-              style={{ background: sc.tier.color }}
-            />
-            <div className="flex items-start justify-between gap-2 pl-1">
+            <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md shrink-0"
-                    style={{ background: sc.tier.bg, color: sc.tier.color }}
-                  >
-                    #{sc.rank}
-                  </span>
-                  <div className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
-                    {sc.name}
-                  </div>
+                <div className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                  {sc.name}
                 </div>
                 <div className="text-[11px] font-mono mt-1" style={{ color: 'var(--text-muted)' }}>
                   {sc.code}
@@ -248,7 +172,7 @@ export function SchoolsView({
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pl-1">
+            <div className="grid grid-cols-3 gap-2">
               <div className="surface-elevated p-2.5 text-center">
                 <div className="text-sm font-bold font-mono" style={{ color: 'var(--text-primary)' }}>
                   {sc.students_count ?? 0}
@@ -266,23 +190,21 @@ export function SchoolsView({
                 </div>
               </div>
               <div className="surface-elevated p-2.5 text-center">
-                <div className="text-sm font-bold font-mono" style={{ color: sc.tier.color }}>
-                  {sc.attendance_rate ?? 0}%
+                <div className="text-sm font-bold font-mono" style={{ color: 'var(--text-primary)' }}>
+                  {sc.online_devices_count ?? 0}/{sc.devices_count ?? 0}
                 </div>
-                <div className="text-[10px]" style={{ color: sc.tier.color }}>
-                  {sc.tier.label}
+                <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  Kamera
                 </div>
               </div>
             </div>
 
             <div
-              className="text-[11px] flex items-center justify-between pt-2 pl-1 border-t"
+              className="text-[11px] flex items-center justify-between pt-2 border-t"
               style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
             >
               <span className="truncate">{sc.address || 'Manzil kiritilmagan'}</span>
-              <span className="font-mono shrink-0 ml-2">
-                {sc.online_devices_count ?? 0}/{sc.devices_count ?? 0} cam
-              </span>
+              <span className="shrink-0 ml-2 opacity-70">Kirish →</span>
             </div>
           </div>
         ))}
@@ -291,7 +213,7 @@ export function SchoolsView({
             className="surface-card p-10 text-center text-xs md:col-span-2 xl:col-span-3"
             style={{ color: 'var(--text-muted)' }}
           >
-            Tanlangan toifa bo‘yicha maktablar topilmadi
+            Maktablar topilmadi
           </div>
         )}
       </div>

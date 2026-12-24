@@ -26,6 +26,7 @@ export interface UserSessionItem {
 export interface DashboardStats {
   schools_count: number
   students_count: number
+  teachers_count?: number
   boys_count: number
   girls_count: number
   devices_count: number
@@ -56,6 +57,8 @@ export interface School {
   address?: string | null
   phone?: string | null
   students_count?: number
+  teachers_count?: number
+  present_today_count?: number
   classes_count?: number
   devices_count?: number
   online_devices_count?: number
