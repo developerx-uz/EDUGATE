@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -28,11 +26,11 @@ services:
     volumes:
       - redis_data:/data
 
-  backend:
+  api:
     build:
-      context: ./backend
+      context: ./apps/api
       dockerfile: Dockerfile
-    container_name: edugate_backend
+    container_name: edugate_api
     restart: always
     depends_on:
       postgres:
@@ -44,18 +42,29 @@ services:
     env_file:
       - .env
     volumes:
-      - ./backend:/app
+      - ./apps/api:/app
 
   bot:
     build:
-      context: ./bot
+      context: ./apps/bot
       dockerfile: Dockerfile
     container_name: edugate_bot
     restart: always
     depends_on:
-      - backend
+      - api
     env_file:
       - .env
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    container_name: edugate_web
+    restart: always
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8080:80"
 
 volumes:
   pgdata:

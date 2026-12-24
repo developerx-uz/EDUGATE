@@ -1,6 +1,6 @@
 [tool.pyright]
-include = ["backend", "bot", "edge_device"]
-extraPaths = ["backend", "bot"]
+include = ["apps/api", "apps/bot", "apps/edge"]
+extraPaths = ["apps/api", "apps/bot", "apps/edge"]
 
 [tool.pytest.ini_options]
-pythonpath = ["backend", "bot"]
+pythonpath = ["apps/api", "apps/bot"]
