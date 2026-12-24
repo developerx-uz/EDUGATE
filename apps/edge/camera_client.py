@@ -6,10 +6,13 @@ internet uzilganda hodisalarni lokal SQLite buferda saqlab, aloqa tiklangach yub
 """
 
 from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
 import json
 import logging
 import os
 import sqlite3
+import time
 from typing import Optional
 import requests
 
@@ -33,6 +36,7 @@ class EdugateEdgeClient:
         self.event_url = f"{base}/api/v1/attendance/event"
         self.heartbeat_url = f"{base}/api/v1/devices/heartbeat"
         self.gallery_url = f"{base}/api/v1/devices/face-gallery"
+        self.device_token = device_token
         self.headers = {
             "X-Device-Token": device_token,
             "Content-Type": "application/json",
@@ -40,6 +44,20 @@ class EdugateEdgeClient:
         self.buffer_db_path = buffer_db_path
         self.last_ota_info: Optional[dict] = None
         self._init_buffer_db()
+
+    def _signed_headers(self, raw_body: bytes = b"") -> dict:
+        ts = str(int(time.time()))
+        signed_payload = f"{ts}.".encode("utf-8") + raw_body
+        sig = hmac.new(
+            self.device_token.encode("utf-8"),
+            signed_payload,
+            hashlib.sha256,
+        ).hexdigest()
+        return {
+            **self.headers,
+            "X-Device-Timestamp": ts,
+            "X-Device-Signature": sig,
+        }
 
     def _init_buffer_db(self):
         parent = os.path.dirname(os.path.abspath(self.buffer_db_path))
@@ -66,10 +84,11 @@ class EdugateEdgeClient:
             body: dict = {"ip_address": ip_address}
             if edge_version:
                 body["edge_version"] = edge_version
+            raw_body = json.dumps(body, separators=(",", ":")).encode("utf-8")
             resp = requests.post(
                 self.heartbeat_url,
-                json=body,
-                headers=self.headers,
+                data=raw_body,
+                headers=self._signed_headers(raw_body),
                 timeout=3,
             )
             if resp.status_code == 200:
@@ -86,7 +105,11 @@ class EdugateEdgeClient:
     def fetch_face_gallery(self, timeout: int = 8) -> Optional[dict]:
         """Serverdan shu qurilma maktabining yuz vektorlari galereyasini yuklab oladi."""
         try:
-            resp = requests.get(self.gallery_url, headers=self.headers, timeout=timeout)
+            resp = requests.get(
+                self.gallery_url,
+                headers=self._signed_headers(b""),
+                timeout=timeout,
+            )
             if resp.status_code == 200:
                 return resp.json()
             logger.warning("Galereya olishda javob: %s - %s", resp.status_code, resp.text)
@@ -122,8 +145,12 @@ class EdugateEdgeClient:
             payload["snapshot_base64"] = snapshot_base64
 
         try:
+            raw_body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             resp = requests.post(
-                self.event_url, json=payload, headers=self.headers, timeout=3
+                self.event_url,
+                data=raw_body,
+                headers=self._signed_headers(raw_body),
+                timeout=3,
             )
             if resp.status_code == 200:
                 data = resp.json()
@@ -168,8 +195,12 @@ class EdugateEdgeClient:
         for row_id, payload_json in rows:
             try:
                 payload = json.loads(payload_json)
+                raw_body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
                 resp = requests.post(
-                    self.event_url, json=payload, headers=self.headers, timeout=3
+                    self.event_url,
+                    data=raw_body,
+                    headers=self._signed_headers(raw_body),
+                    timeout=3,
                 )
                 if resp.status_code < 500:
                     sent_ids.append(row_id)

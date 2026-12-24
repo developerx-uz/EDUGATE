@@ -1,6 +1,8 @@
+import hashlib
 import hmac
+import time
 from typing import Optional
-from fastapi import Header, HTTPException, status, Depends
+from fastapi import Header, HTTPException, Request, status, Depends
 from fastapi.security import OAuth2PasswordBearer
 from jose import jwt, JWTError
 from sqlalchemy import select
@@ -20,10 +22,13 @@ def _role_str(user: User) -> str:
 
 
 async def get_current_device(
+    request: Request,
     x_device_token: Optional[str] = Header(None, alias="X-Device-Token"),
+    x_device_timestamp: Optional[str] = Header(None, alias="X-Device-Timestamp"),
+    x_device_signature: Optional[str] = Header(None, alias="X-Device-Signature"),
     db: AsyncSession = Depends(get_db)
 ) -> Device:
-    """Kamera yoki Turniket qurilmasini xavfsiz token orqali tekshirish."""
+    """Kamera yoki Turniket qurilmasini token va ixtiyoriy/majburiy HMAC-SHA256 imzo bilan tekshirish."""
     if not x_device_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -40,6 +45,38 @@ async def get_current_device(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Qurilma tokeni noto'g'ri yoki qurilma o'chirilgan."
         )
+
+    has_hmac_headers = bool(x_device_timestamp or x_device_signature)
+    if settings.REQUIRE_DEVICE_HMAC or has_hmac_headers:
+        if not x_device_timestamp or not x_device_signature:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="X-Device-Timestamp va X-Device-Signature sarlavhalari majburiy.",
+            )
+        try:
+            ts = int(x_device_timestamp)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="X-Device-Timestamp noto'g'ri formatda.",
+            )
+        if abs(int(time.time()) - ts) > settings.DEVICE_HMAC_MAX_SKEW_SECONDS:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="So'rov vaqt belgisi eskirgan (replay attack himoyasi).",
+            )
+        raw_body = await request.body()
+        signed_payload = f"{x_device_timestamp}.".encode("utf-8") + raw_body
+        expected_sig = hmac.new(
+            x_device_token.encode("utf-8"),
+            signed_payload,
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(x_device_signature.lower(), expected_sig.lower()):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Qurilma HMAC-SHA256 imzosi noto'g'ri.",
+            )
 
     return device
 

@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     EDGE_UPDATE_URL: Optional[str] = None
     EDGE_UPDATE_SHA256: Optional[str] = None
 
+    # Edge qurilma so'rov imzosi (HMAC-SHA256 + replay himoya)
+    REQUIRE_DEVICE_HMAC: bool = False
+    DEVICE_HMAC_MAX_SKEW_SECONDS: int = 300
+
     # Maktab vaqtlari va mintaqaviy vaqt (Asia/Tashkent UTC+5)
     TIMEZONE: str = "Asia/Tashkent"
     SCHOOL_START_TIME: str = "08:00"

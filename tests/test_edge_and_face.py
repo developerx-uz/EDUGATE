@@ -298,6 +298,19 @@ def test_device_24h_logs_endpoint(client: TestClient):
     )
     assert st_res.status_code == 201
 
+    st2_res = client.post(
+        "/api/v1/students/",
+        headers=auth_header(school_token),
+        json={
+            "first_name": "Madina",
+            "last_name": "Saidova",
+            "student_code": "S24H-002",
+            "class_name": "8-B",
+            "gender": "F",
+        },
+    )
+    assert st2_res.status_code == 201
+
     d_res = client.post(
         "/api/v1/devices/",
         headers=auth_header(school_token),
@@ -323,7 +336,7 @@ def test_device_24h_logs_endpoint(client: TestClient):
     r_old = client.post(
         "/api/v1/attendance/event",
         headers={"X-Device-Token": dev_token},
-        json={"student_code": "S24H-001", "event_type": "ENTRY", "event_time": old_time, "confidence": 0.92},
+        json={"student_code": "S24H-002", "event_type": "ENTRY", "event_time": old_time, "confidence": 0.92},
     )
     assert r_old.status_code == 200 and r_old.json()["status"] == "SUCCESS"
 
@@ -339,3 +352,91 @@ def test_device_24h_logs_endpoint(client: TestClient):
     logs_48h = client.get(f"/api/v1/devices/{dev_id}/logs?hours=48", headers=auth_header(school_token))
     assert logs_48h.status_code == 200
     assert logs_48h.json()["summary"]["total_events"] == 2
+    assert logs_48h.json()["summary"]["unique_students"] == 2
+
+
+def test_device_hmac_signing_and_replay_protection(client: TestClient):
+    import hashlib
+    import hmac
+    import json
+    import time
+    from app.core.config import settings
+
+    admin_token = login(client, "admin", "Daminol007$")
+    s_res = client.post(
+        "/api/v1/schools/",
+        headers=auth_header(admin_token),
+        json={
+            "name": "HMAC Test Maktab",
+            "code": "SCHHMAC",
+            "admin_username": "maktab_hmac",
+            "admin_password": "SchoolHmacPass!",
+        },
+    )
+    assert s_res.status_code == 201
+    school_token = login(client, "maktab_hmac", "SchoolHmacPass!")
+    d_res = client.post(
+        "/api/v1/devices/",
+        headers=auth_header(school_token),
+        json={"name": "HMAC Kamera", "device_type": "AI_CAMERA", "direction": "BIDIRECTIONAL"},
+    )
+    assert d_res.status_code == 201
+    dev_token = d_res.json()["device_token"]
+
+    body = json.dumps({"edge_version": "1.0.0"}).encode("utf-8")
+    now_ts = str(int(time.time()))
+    good_sig = hmac.new(dev_token.encode(), f"{now_ts}.".encode() + body, hashlib.sha256).hexdigest()
+
+    # Valid signature succeeds
+    r_ok = client.post(
+        "/api/v1/devices/heartbeat",
+        content=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-Device-Token": dev_token,
+            "X-Device-Timestamp": now_ts,
+            "X-Device-Signature": good_sig,
+        },
+    )
+    assert r_ok.status_code == 200
+
+    # Tampered signature rejected
+    r_bad = client.post(
+        "/api/v1/devices/heartbeat",
+        content=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-Device-Token": dev_token,
+            "X-Device-Timestamp": now_ts,
+            "X-Device-Signature": "0" * 64,
+        },
+    )
+    assert r_bad.status_code == 401
+
+    # Stale timestamp rejected (replay protection)
+    old_ts = str(int(time.time()) - 900)
+    old_sig = hmac.new(dev_token.encode(), f"{old_ts}.".encode() + body, hashlib.sha256).hexdigest()
+    r_stale = client.post(
+        "/api/v1/devices/heartbeat",
+        content=body,
+        headers={
+            "Content-Type": "application/json",
+            "X-Device-Token": dev_token,
+            "X-Device-Timestamp": old_ts,
+            "X-Device-Signature": old_sig,
+        },
+    )
+    assert r_stale.status_code == 401
+
+    # Mandatory mode rejects unsigned requests
+    prev = settings.REQUIRE_DEVICE_HMAC
+    settings.REQUIRE_DEVICE_HMAC = True
+    try:
+        r_unsigned = client.post(
+            "/api/v1/devices/heartbeat",
+            content=body,
+            headers={"Content-Type": "application/json", "X-Device-Token": dev_token},
+        )
+        assert r_unsigned.status_code == 401
+    finally:
+        settings.REQUIRE_DEVICE_HMAC = prev
