@@ -1,7 +1,9 @@
 from typing import List, Optional, Any
+import csv
+import io
 import json
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
@@ -360,3 +362,88 @@ async def list_students(
         query = query.filter(Student.class_name == class_name)
     result = await db.execute(query.order_by(Student.created_at.desc()))
     return result.scalars().all()
+
+
+@router.post("/import-csv", summary="CSV fayldan o'quvchilarni ommaviy import qilish (Faqat /school)")
+async def import_students_csv(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_school_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    raw = await file.read()
+    try:
+        text_content = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="CSV fayl UTF-8 kodirovkasida bo'lishi kerak.")
+
+    reader = csv.DictReader(io.StringIO(text_content))
+    if not reader.fieldnames:
+        raise HTTPException(status_code=400, detail="CSV fayl bo'sh yoki sarlavhalar yo'q.")
+
+    existing_codes = set(
+        (
+            await db.execute(select(Student.student_code))
+        ).scalars().all()
+    )
+
+    created = 0
+    skipped = 0
+    errors: list[str] = []
+
+    for idx, row in enumerate(reader, start=2):
+        norm = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+        first_name = norm.get("first_name") or norm.get("ism") or ""
+        last_name = norm.get("last_name") or norm.get("familiya") or ""
+        class_name = norm.get("class_name") or norm.get("sinf") or ""
+        code = norm.get("student_code") or norm.get("kod") or ""
+        gender = (norm.get("gender") or norm.get("jins") or "").upper()
+        pinfl = norm.get("pinfl") or norm.get("jshshir") or None
+
+        if not first_name or not last_name or not class_name or not code:
+            errors.append(f"{idx}-qator: majburiy ustunlar to'ldirilmagan")
+            skipped += 1
+            continue
+
+        if code in existing_codes:
+            skipped += 1
+            continue
+
+        if gender in ("Q", "QIZ", "F", "FEMALE"):
+            gender_val: Optional[str] = "F"
+        elif gender in ("O", "OGIL", "O'GIL", "M", "MALE"):
+            gender_val = "M"
+        else:
+            gender_val = None
+
+        db.add(
+            Student(
+                school_id=current_user.school_id,
+                first_name=first_name,
+                last_name=last_name,
+                class_name=class_name,
+                student_code=code,
+                gender=gender_val,
+                pinfl=pinfl,
+                is_active=True,
+            )
+        )
+        existing_codes.add(code)
+        created += 1
+
+    await record_audit(
+        db,
+        user=current_user,
+        action="STUDENT_CSV_IMPORT",
+        target_type="STUDENT",
+        target_id=current_user.school_id,
+        details=f"CSV import: {created} ta qo'shildi, {skipped} ta o'tkazib yuborildi",
+        request=request,
+    )
+    await db.commit()
+    return {
+        "status": "ok",
+        "created": created,
+        "skipped": skipped,
+        "errors": errors[:15],
+    }

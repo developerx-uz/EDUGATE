@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
   ArrowRightLeft,
+  Camera,
   Check,
   ChevronRight,
   Copy,
+  Download,
   LayoutGrid,
   List,
   Plus,
@@ -12,6 +14,7 @@ import {
   Search,
   Settings,
   Trash2,
+  Upload,
   UserPlus,
   X,
 } from 'lucide-react'
@@ -81,6 +84,8 @@ type SubPage =
   | 'add_student'
   | 'assign_teacher'
   | 'transfer_student'
+  | 'import_csv'
+  | 'capture_face'
 
 export function SchoolDetailView({
   school,
@@ -113,6 +118,23 @@ export function SchoolDetailView({
   const [targetClassName, setTargetClassName] = useState('')
   const [transferSaving, setTransferSaving] = useState(false)
   const [transferError, setTransferError] = useState('')
+
+  // CSV import state
+  const [csvFile, setCsvFile] = useState<File | null>(null)
+  const [csvUploading, setCsvUploading] = useState(false)
+  const [csvResult, setCsvResult] = useState<{
+    ok: boolean
+    text: string
+    errors?: string[]
+  } | null>(null)
+
+  // Browser webcam Face ID capture state
+  const [faceStudent, setFaceStudent] = useState<Student | null>(null)
+  const [camError, setCamError] = useState('')
+  const [camSaving, setCamSaving] = useState(false)
+  const [camMsg, setCamMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
 
   // Floating toast notification after creating class
   const [createdToast, setCreatedToast] = useState<{
@@ -425,6 +447,121 @@ export function SchoolDetailView({
     }
   }
 
+  useEffect(() => {
+    if (subPage !== 'capture_face') {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop())
+        streamRef.current = null
+      }
+      return
+    }
+    let cancelled = false
+    setCamError('')
+    setCamMsg(null)
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 } })
+      .then((stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((tr) => tr.stop())
+          return
+        }
+        streamRef.current = stream
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+        }
+      })
+      .catch(() => {
+        setCamError('Brauzer kamerasini ochib bo‘lmadi. Kamera ruxsatini tekshiring.')
+      })
+    return () => {
+      cancelled = true
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop())
+        streamRef.current = null
+      }
+    }
+  }, [subPage])
+
+  async function handleCaptureAndSaveFace() {
+    if (!faceStudent || !videoRef.current) return
+    const video = videoRef.current
+    if (!video.videoWidth || !video.videoHeight) {
+      setCamMsg({ ok: false, text: 'Kamera tasviri hali tayyor emas.' })
+      return
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.88)
+
+    setCamSaving(true)
+    setCamMsg(null)
+    try {
+      const res = await api.uploadStudentPhotoBase64(faceStudent.id, dataUrl)
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === faceStudent.id
+            ? { ...s, photo_path: res.photo_path, has_face_encoding: true }
+            : s,
+        ),
+      )
+      setCamMsg({ ok: true, text: 'Yuz rasmi va Face ID muvaffaqiyatli saqlandi.' })
+    } catch (err) {
+      setCamMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Saqlashda xatolik',
+      })
+    } finally {
+      setCamSaving(false)
+    }
+  }
+
+  function downloadSampleCsv() {
+    const sample =
+      'first_name,last_name,class_name,student_code,gender,pinfl\n' +
+      'Aziz,Sobirov,7-A,S7A-001,M,51205121234567\n' +
+      'Madina,Karimova,7-A,S7A-002,F,61408121234568\n'
+    const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'edugate-oquvchilar-namuna.csv'
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  async function handleImportCsv(e: FormEvent) {
+    e.preventDefault()
+    if (!csvFile) return
+    setCsvUploading(true)
+    setCsvResult(null)
+    try {
+      const res = await api.importStudentsCsv(csvFile)
+      const [cls, stu] = await Promise.all([
+        api.getSchoolClasses(school.id).catch(() => []),
+        api.getStudents(school.id).catch(() => []),
+      ])
+      setClasses(Array.isArray(cls) ? cls : [])
+      setStudents(Array.isArray(stu) ? stu : [])
+      setCsvResult({
+        ok: true,
+        text: `Tayyor: ${res.created} ta o‘quvchi qo‘shildi, ${res.skipped} ta o‘tkazib yuborildi.`,
+        errors: res.errors,
+      })
+      setCsvFile(null)
+    } catch (err) {
+      setCsvResult({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Import xatoligi',
+      })
+    } finally {
+      setCsvUploading(false)
+    }
+  }
+
   async function handleTransferStudent(e: FormEvent) {
     e.preventDefault()
     if (!transferStudent || !targetClassName.trim()) return
@@ -706,6 +843,157 @@ export function SchoolDetailView({
             </>
           )}
         </div>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== STANDALONE FULLSCREEN: CSV IMPORT =====
+  if (subPage === 'import_csv') {
+    return (
+      <div
+        className="fixed inset-0 z-40 overflow-y-auto flex items-center justify-center p-6 view-animate"
+        style={{ background: 'var(--bg-app)' }}
+      >
+        <div className="w-full max-w-lg space-y-5">
+          <button onClick={() => setSubPage('none')} className="btn-secondary !w-fit">
+            <ArrowLeft className="w-4 h-4" />
+            Sinflarga qaytish
+          </button>
+
+          <form onSubmit={handleImportCsv} className="surface-card p-7 space-y-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+                  O‘quvchilarni CSV orqali yuklash
+                </h2>
+                <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                  Ustunlar: <code className="font-mono">first_name, last_name, class_name, student_code, gender, pinfl</code>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={downloadSampleCsv}
+                className="btn-secondary !px-2.5 !py-1.5 text-xs shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Namuna
+              </button>
+            </div>
+
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              required
+              onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
+              className="input-field !py-3 cursor-pointer"
+            />
+
+            {csvResult && (
+              <div className="space-y-1.5">
+                <div className={`text-xs font-medium ${csvResult.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+                  {csvResult.text}
+                </div>
+                {csvResult.errors && csvResult.errors.length > 0 && (
+                  <div className="surface-elevated p-2.5 text-[11px] text-amber-400 space-y-0.5 max-h-32 overflow-y-auto">
+                    {csvResult.errors.map((err, i) => (
+                      <div key={i}>{err}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button type="submit" disabled={csvUploading || !csvFile} className="btn-primary">
+                <Upload className="w-4 h-4" />
+                {csvUploading ? 'Yuklanmoqda...' : 'Import qilish'}
+              </button>
+              <button type="button" onClick={() => setSubPage('none')} className="btn-secondary">
+                Yopish
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )
+  }
+
+  // ===== STANDALONE FULLSCREEN: BROWSER WEBCAM FACE ID CAPTURE =====
+  if (subPage === 'capture_face' && faceStudent && selectedClass) {
+    return (
+      <div
+        className="fixed inset-0 z-40 overflow-y-auto flex items-center justify-center p-6 view-animate"
+        style={{ background: 'var(--bg-app)' }}
+      >
+        <div className="w-full max-w-lg space-y-5">
+          <button
+            onClick={() => {
+              setFaceStudent(null)
+              setSubPage('none')
+            }}
+            className="btn-secondary !w-fit"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            {selectedClass} sinfiga qaytish
+          </button>
+
+          <div className="surface-card p-6 space-y-4 shadow-2xl">
+            <div>
+              <h2 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+                Face ID rasmga olish
+              </h2>
+              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                <b>{faceStudent.full_name || `${faceStudent.first_name} ${faceStudent.last_name}`}</b>{' '}
+                ({selectedClass}) — kameraga to‘g‘ri qarang
+              </p>
+            </div>
+
+            <div
+              className="aspect-video rounded-xl overflow-hidden flex items-center justify-center border"
+              style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              {camError ? (
+                <div className="text-xs text-rose-500 px-6 text-center">{camError}</div>
+              ) : (
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover"
+                />
+              )}
+            </div>
+
+            {camMsg && (
+              <div className={`text-xs ${camMsg.ok ? 'text-emerald-500' : 'text-rose-500'}`}>
+                {camMsg.text}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={camSaving || Boolean(camError)}
+                onClick={handleCaptureAndSaveFace}
+                className="btn-primary"
+              >
+                <Camera className="w-4 h-4" />
+                {camSaving ? 'Saqlanmoqda...' : 'Suratga olish va saqlash'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFaceStudent(null)
+                  setSubPage('none')
+                }}
+                className="btn-secondary"
+              >
+                Yopish
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     )
@@ -1152,6 +1440,22 @@ export function SchoolDetailView({
                           <div className="inline-flex items-center gap-1">
                             <button
                               onClick={() => {
+                                setFaceStudent(st)
+                                setSubPage('capture_face')
+                              }}
+                              className="p-1.5 rounded-lg hover:bg-emerald-500/10 hover:text-emerald-500 cursor-pointer"
+                              style={{
+                                color:
+                                  st.has_face_encoding || st.face_encoding
+                                    ? '#10b981'
+                                    : 'var(--text-muted)',
+                              }}
+                              title="Face ID rasmga olish (veb-kamera)"
+                            >
+                              <Camera className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => {
                                 setTransferStudent(st)
                                 setTargetClassName('')
                                 setTransferError('')
@@ -1307,17 +1611,30 @@ export function SchoolDetailView({
           </div>
 
           {canEditClassSettings && (
-            <button
-              onClick={() => {
-                setAddError('')
-                setAddClassName('')
-                setSubPage('add_class')
-              }}
-              className="btn-primary !w-fit shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              Sinf qo‘shish
-            </button>
+            <>
+              <button
+                onClick={() => {
+                  setCsvFile(null)
+                  setCsvResult(null)
+                  setSubPage('import_csv')
+                }}
+                className="btn-secondary !w-fit shrink-0"
+              >
+                <Upload className="w-4 h-4" />
+                CSV import
+              </button>
+              <button
+                onClick={() => {
+                  setAddError('')
+                  setAddClassName('')
+                  setSubPage('add_class')
+                }}
+                className="btn-primary !w-fit shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                Sinf qo‘shish
+              </button>
+            </>
           )}
         </div>
       </div>
