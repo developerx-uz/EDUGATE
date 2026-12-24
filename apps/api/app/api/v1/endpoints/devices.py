@@ -1,13 +1,15 @@
+from datetime import timedelta
 from typing import List, Optional
 import json
-from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings, get_local_now
 from app.core.database import get_db
 from app.core.security import generate_device_token
+from app.models.attendance import AttendanceEventType, AttendanceLog, AttendanceStatus
 from app.models.device import Device
 from app.models.school import School
 from app.models.student import Student
@@ -144,6 +146,32 @@ async def update_device(
     return serialize_device(device)
 
 
+def _build_ota_payload(current_version: Optional[str] = None) -> dict:
+    has_release = bool(settings.EDGE_UPDATE_URL and settings.EDGE_UPDATE_SHA256)
+    update_required = bool(
+        has_release
+        and current_version is not None
+        and current_version.strip() != settings.EDGE_LATEST_VERSION.strip()
+    )
+    return {
+        "latest_version": settings.EDGE_LATEST_VERSION,
+        "update_required": update_required,
+        "download_url": settings.EDGE_UPDATE_URL if has_release else None,
+        "sha256": settings.EDGE_UPDATE_SHA256 if has_release else None,
+    }
+
+
+@router.get("/ota-manifest", summary="Edge qurilma uchun avtomatik OTA yangilanish ma'lumoti")
+async def get_ota_manifest(
+    current_version: Optional[str] = None,
+    device: Device = Depends(get_current_device),
+):
+    return {
+        "device_id": device.id,
+        **_build_ota_payload(current_version),
+    }
+
+
 @router.post("/heartbeat", summary="Kamera/Turniket jonli aloqa (Heartbeat) signali")
 async def device_heartbeat(
     payload: DeviceHeartbeatRequest = DeviceHeartbeatRequest(),
@@ -160,6 +188,7 @@ async def device_heartbeat(
         "device_id": device.id,
         "device_name": device.name,
         "last_heartbeat": now_local.isoformat(),
+        "ota": _build_ota_payload(payload.edge_version),
     }
 
 
@@ -209,4 +238,82 @@ async def get_device_face_gallery(
         "count": len(items),
         "synced_at": get_local_now().isoformat(),
         "students": items,
+    }
+
+
+@router.get("/{device_id}/logs", summary="Kamera/qurilmaning oxirgi N soatdagi (standart 24 soat) hodisalari")
+async def get_device_logs(
+    device_id: str,
+    hours: int = Query(24, ge=1, le=168, description="Necha soat orqaga ko'rish (1-168)"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    device = (await db.execute(select(Device).filter(Device.id == device_id))).scalar_one_or_none()
+    if not device:
+        raise HTTPException(status_code=404, detail="Qurilma topilmadi")
+    if current_user.role == UserRole.SCHOOL_ADMIN and device.school_id != current_user.school_id:
+        raise HTTPException(status_code=403, detail="Boshqa maktab qurilmasi tarixini ko'rish taqiqlangan.")
+
+    now = get_local_now()
+    since = now - timedelta(hours=hours)
+
+    summary_row = (
+        await db.execute(
+            select(
+                func.count(AttendanceLog.id),
+                func.coalesce(func.sum(case((AttendanceLog.event_type == AttendanceEventType.ENTRY, 1), else_=0)), 0),
+                func.coalesce(func.sum(case((AttendanceLog.event_type == AttendanceEventType.EXIT, 1), else_=0)), 0),
+                func.coalesce(func.sum(case((AttendanceLog.status == AttendanceStatus.LATE, 1), else_=0)), 0),
+                func.count(func.distinct(AttendanceLog.student_id)),
+            ).filter(
+                AttendanceLog.device_id == device_id,
+                AttendanceLog.event_time >= since,
+            )
+        )
+    ).one()
+
+    logs = (
+        await db.execute(
+            select(AttendanceLog)
+            .options(selectinload(AttendanceLog.student))
+            .filter(
+                AttendanceLog.device_id == device_id,
+                AttendanceLog.event_time >= since,
+            )
+            .order_by(AttendanceLog.event_time.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ).scalars().all()
+
+    return {
+        "device_id": device.id,
+        "device_name": device.name,
+        "hours": hours,
+        "since": since.isoformat(),
+        "until": now.isoformat(),
+        "summary": {
+            "total_events": int(summary_row[0] or 0),
+            "entries": int(summary_row[1] or 0),
+            "exits": int(summary_row[2] or 0),
+            "lates": int(summary_row[3] or 0),
+            "unique_students": int(summary_row[4] or 0),
+        },
+        "logs": [
+            {
+                "id": log.id,
+                "student_id": log.student_id,
+                "student_name": log.student.full_name if log.student else "Noma'lum",
+                "student_code": log.student.student_code if log.student else "",
+                "class_name": log.student.class_name if log.student else "",
+                "event_type": log.event_type.value if hasattr(log.event_type, "value") else str(log.event_type),
+                "status": log.status.value if hasattr(log.status, "value") else str(log.status),
+                "confidence": log.confidence,
+                "event_time": log.event_time.isoformat() if log.event_time else "",
+                "snapshot_path": log.snapshot_path,
+            }
+            for log in logs
+        ],
     }

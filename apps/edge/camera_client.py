@@ -38,6 +38,7 @@ class EdugateEdgeClient:
             "Content-Type": "application/json",
         }
         self.buffer_db_path = buffer_db_path
+        self.last_ota_info: Optional[dict] = None
         self._init_buffer_db()
 
     def _init_buffer_db(self):
@@ -56,15 +57,28 @@ class EdugateEdgeClient:
             )
             conn.commit()
 
-    def send_heartbeat(self, ip_address: Optional[str] = None) -> bool:
+    def send_heartbeat(
+        self,
+        ip_address: Optional[str] = None,
+        edge_version: Optional[str] = None,
+    ) -> bool:
         try:
+            body: dict = {"ip_address": ip_address}
+            if edge_version:
+                body["edge_version"] = edge_version
             resp = requests.post(
                 self.heartbeat_url,
-                json={"ip_address": ip_address},
+                json=body,
                 headers=self.headers,
                 timeout=3,
             )
-            return resp.status_code == 200
+            if resp.status_code == 200:
+                try:
+                    self.last_ota_info = resp.json().get("ota")
+                except Exception:
+                    self.last_ota_info = None
+                return True
+            return False
         except requests.exceptions.RequestException as e:
             logger.debug(f"Heartbeat xatosi: {e}")
             return False

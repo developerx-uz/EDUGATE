@@ -2,7 +2,7 @@
 Veb-kamera (yoki RTSP kamera) orqali o'quvchi yuzini EDUGATE bazasiga ro'yxatga olish.
 
 Misol:
-    python edge_device/enroll_from_webcam.py \
+    python apps/edge/enroll_from_webcam.py \
         --url http://127.0.0.1:8000 \
         --token <ADMIN_YOKI_SCHOOL_ADMIN_JWT> \
         --student-id <STUDENT_UUID> \
@@ -18,11 +18,11 @@ from pathlib import Path
 
 import requests
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from edge_device.vision_worker import ensure_models, _parse_camera_source
+from vision_worker import ensure_models, _parse_camera_source
 
 
 def main() -> None:
@@ -38,7 +38,7 @@ def main() -> None:
         import cv2
         import numpy as np
     except ImportError as exc:
-        print(f"Xatolik: {exc}. O'rnating: pip install -r edge_device/requirements.txt")
+        print(f"Xatolik: {exc}. O'rnating: pip install -r apps/edge/requirements.txt")
         sys.exit(1)
 
     yunet_path, sface_path = ensure_models()

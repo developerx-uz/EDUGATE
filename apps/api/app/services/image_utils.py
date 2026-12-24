@@ -4,8 +4,16 @@ import os
 import uuid
 from typing import Tuple
 
+from app.services import storage_service
+
 STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "static"))
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+_CONTENT_TYPES = {
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
 
 
 def _detect_image_ext(data: bytes) -> str:
@@ -47,6 +55,16 @@ def save_base64_image(
     ext = _detect_image_ext(img_bytes)
     safe_prefix = "".join(c for c in filename_prefix if c.isalnum() or c in ("_", "-"))[:40] or "img"
     filename = f"{safe_prefix}_{uuid.uuid4().hex[:8]}{ext}"
+    digest = hashlib.sha256(img_bytes).hexdigest()[:24]
+
+    if storage_service.is_enabled():
+        object_path = f"{subfolder}/{filename}".replace("\\", "/")
+        public_url = storage_service.upload_bytes(
+            object_path=object_path,
+            data=img_bytes,
+            content_type=_CONTENT_TYPES.get(ext, "application/octet-stream"),
+        )
+        return public_url, f"img_sha256_{digest}"
 
     upload_dir = os.path.realpath(os.path.join(STATIC_DIR, "uploads", subfolder))
     uploads_root = os.path.realpath(os.path.join(STATIC_DIR, "uploads"))
@@ -58,6 +76,5 @@ def save_base64_image(
     with open(file_path, "wb") as f:
         f.write(img_bytes)
 
-    digest = hashlib.sha256(img_bytes).hexdigest()[:24]
     rel_path = f"/static/uploads/{subfolder}/{filename}"
     return rel_path, f"img_sha256_{digest}"

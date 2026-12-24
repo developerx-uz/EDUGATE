@@ -5,7 +5,7 @@ Hozir: noutbuk/kompyuter veb-kamerasi (CAMERA_SOURCE=0)
 Kelajak: maktab darvozasi IP-kamerasi (CAMERA_SOURCE=rtsp://user:pass@ip:554/stream)
 
 Ishga tushirish:
-    python edge_device/vision_worker.py
+    python apps/edge/vision_worker.py
 """
 
 from __future__ import annotations
@@ -20,11 +20,12 @@ import urllib.request
 from pathlib import Path
 from typing import Optional
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from edge_device.camera_client import EdugateEdgeClient
+from camera_client import EdugateEdgeClient
+from ota_updater import apply_ota_update, get_current_version, restart_process
 
 logging.basicConfig(
     level=logging.INFO,
@@ -198,6 +199,9 @@ def main() -> None:
     show_preview = os.getenv("SHOW_PREVIEW", "true").lower() in ("1", "true", "yes", "on")
     send_snapshot = os.getenv("SEND_SNAPSHOT", "true").lower() in ("1", "true", "yes", "on")
     auto_direction = os.getenv("AUTO_DIRECTION", "true").lower() in ("1", "true", "yes", "on")
+    online_only = os.getenv("ONLINE_ONLY", "true").lower() in ("1", "true", "yes", "on")
+    auto_ota_enabled = os.getenv("AUTO_OTA_ENABLED", "true").lower() in ("1", "true", "yes", "on")
+    edge_version = get_current_version()
 
     yunet_path, sface_path = ensure_models()
     detector = cv2.FaceDetectorYN.create(str(yunet_path), "", (320, 320), 0.75, 0.3, 5000)
@@ -205,10 +209,11 @@ def main() -> None:
 
     client = EdugateEdgeClient(core_api_url=api_url, device_token=device_token)
     gallery = FaceGallery()
-    if not gallery.sync_from_server(client, np):
+    server_online = gallery.sync_from_server(client, np)
+    if not server_online and not online_only:
         gallery.load_cache(np)
 
-    logger.info("Kamera ochilmoqda: %s", source)
+    logger.info("Kamera ochilmoqda: %s (v%s, ONLINE_ONLY=%s, AUTO_OTA=%s)", source, edge_version, online_only, auto_ota_enabled)
     cap = cv2.VideoCapture(source)
     if not cap.isOpened():
         logger.error("Kamerani ochib bo'lmadi: %s", source)
@@ -227,12 +232,35 @@ def main() -> None:
         while True:
             now = time.time()
             if now - last_heartbeat >= heartbeat_sec:
-                client.send_heartbeat()
-                client.flush_offline_buffer()
+                server_online = client.send_heartbeat(edge_version=edge_version)
+                if server_online:
+                    if not online_only:
+                        client.flush_offline_buffer()
+                    ota = client.last_ota_info or {}
+                    if (
+                        auto_ota_enabled
+                        and ota.get("update_required")
+                        and ota.get("download_url")
+                        and ota.get("sha256")
+                        and ota.get("latest_version")
+                    ):
+                        updated = apply_ota_update(
+                            download_url=ota["download_url"],
+                            expected_sha256=ota["sha256"],
+                            target_version=ota["latest_version"],
+                        )
+                        if updated:
+                            cap.release()
+                            if show_preview:
+                                cv2.destroyAllWindows()
+                            restart_process()
+                elif online_only:
+                    logger.warning("Server bilan aloqa yo'q — ONLINE_ONLY rejimida Face ID pauzada.")
                 last_heartbeat = now
 
             if now - last_gallery_sync >= gallery_sync_sec:
-                gallery.sync_from_server(client, np)
+                if gallery.sync_from_server(client, np):
+                    server_online = True
                 last_gallery_sync = now
 
             ret, frame = cap.read()
@@ -245,8 +273,8 @@ def main() -> None:
                 continue
 
             frame_idx += 1
-            should_run_ai = True
-            if motion_enabled:
+            should_run_ai = (not online_only) or server_online
+            if should_run_ai and motion_enabled:
                 small = cv2.resize(frame, (320, 180))
                 gray = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), (15, 15), 0)
                 if prev_gray is not None:
@@ -294,7 +322,9 @@ def main() -> None:
                 last_overlays = []
 
             if show_preview:
-                if motion_enabled:
+                if online_only and not server_online:
+                    cv2.putText(frame, "SERVER BILAN ALOQA YO'Q (PAUZA)", (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 60, 255), 2)
+                elif motion_enabled:
                     state_txt = "AI: FAOL" if should_run_ai else "AI: KUTISH (harakat kutilmoqda)"
                     state_col = (0, 220, 100) if should_run_ai else (160, 160, 170)
                     cv2.putText(frame, state_txt, (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, state_col, 2)

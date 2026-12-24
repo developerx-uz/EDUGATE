@@ -24,6 +24,7 @@ class DeviceUpdate(BaseModel):
 
 class DeviceHeartbeatRequest(BaseModel):
     ip_address: Optional[str] = None
+    edge_version: Optional[str] = None
 
 
 class DeviceOut(BaseModel):

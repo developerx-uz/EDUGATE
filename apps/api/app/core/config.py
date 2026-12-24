@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     DAILY_SINGLE_GATE_MODE: bool = True
     EXIT_MIN_INTERVAL_MINUTES: int = 30
 
+    # Edge qurilma avtomatik yangilanishi (OTA)
+    EDGE_LATEST_VERSION: str = "1.0.0"
+    EDGE_UPDATE_URL: Optional[str] = None
+    EDGE_UPDATE_SHA256: Optional[str] = None
+
     # Maktab vaqtlari va mintaqaviy vaqt (Asia/Tashkent UTC+5)
     TIMEZONE: str = "Asia/Tashkent"
     SCHOOL_START_TIME: str = "08:00"
@@ -58,6 +63,11 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_TOKEN: Optional[str] = None
     ADMIN_CHAT_ID: Optional[str] = None
     BOT_API_SECRET: Optional[str] = None
+
+    # Supabase Storage (rasm va fayllar uchun, ixtiyoriy)
+    SUPABASE_URL: Optional[str] = None
+    SUPABASE_SERVICE_ROLE_KEY: Optional[str] = None
+    SUPABASE_STORAGE_BUCKET: str = "edugate-media"
 
     # Davlat va e-Maktab API Sozlamalari
     EMAKTAB_API_URL: str = "https://api.emaktab.uz/v1"
@@ -84,6 +94,10 @@ class Settings(BaseSettings):
     @property
     def is_sqlite(self) -> bool:
         return self.async_database_url.startswith("sqlite")
+
+    @property
+    def supabase_storage_enabled(self) -> bool:
+        return bool(self.SUPABASE_URL and self.SUPABASE_SERVICE_ROLE_KEY)
 
     model_config = SettingsConfigDict(
         env_file=".env",
