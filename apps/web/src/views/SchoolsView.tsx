@@ -87,7 +87,8 @@ export function SchoolsView({
     setError('')
     setSaving(true)
     try {
-      await api.createSchool(form)
+      const autoCode = `SCH-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`
+      await api.createSchool({ ...form, code: autoCode })
       setForm({ name: '', code: '', address: '', phone: '', admin_username: '', admin_password: '' })
       setOpen(false)
       onReload()
@@ -232,10 +233,7 @@ export function SchoolsView({
             </div>
             <form onSubmit={handleCreate} className="space-y-3">
               <input className="input-field" placeholder="Maktab nomi (masalan: 15-IDUM)" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              <div className="grid grid-cols-2 gap-3">
-                <input className="input-field" placeholder="Kod (SCH015)" required value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
-                <input className="input-field" placeholder="Telefon" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-              </div>
+              <input className="input-field" placeholder="Telefon" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               <input className="input-field" placeholder="Manzil" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <input className="input-field" placeholder="Maktab logini" required value={form.admin_username} onChange={(e) => setForm({ ...form, admin_username: e.target.value })} />
